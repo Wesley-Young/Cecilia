@@ -22,13 +22,20 @@ import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/messa
 import { datalineNameOf, type Peer, peerKey } from '#core/model/peer.ts';
 import { formatNoticeText, mergeAdjacentTextSegments, summarize } from '#core/model/segment.ts';
 
-function previewText(message: ChatMessage) {
+function previewInfo(message: ChatMessage) {
   const recall = recallNotice(message);
-  if (recall !== undefined) return recall;
+  if (recall !== undefined) return { summary: recall, senderUin: 0, senderName: '' };
   const notice = noticeSegment(message);
-  if (notice !== undefined) return formatNoticeText(notice);
+  if (notice !== undefined) return { summary: formatNoticeText(notice), senderUin: 0, senderName: '' };
   const text = summarize(message.segments);
-  return message.peer.scene === 'group' && !message.outgoing ? `${message.sender.name}: ${text}` : text;
+  if (message.peer.scene === 'group' && !message.outgoing) {
+    return {
+      summary: `${message.sender.name}: ${text}`,
+      senderUin: Math.max(message.sender.uin, 0),
+      senderName: message.sender.name,
+    };
+  }
+  return { summary: text, senderUin: 0, senderName: '' };
 }
 
 /**
@@ -244,7 +251,7 @@ export class ImportService {
         (peer.scene === 'dataline' ? datalineNameOf(peer.uin) : this.contacts.nameOf(peer)) ||
         names.get(peerKey(peer)) ||
         String(peer.uin);
-      const summary = previewText(latestMessage);
+      const preview = previewInfo(latestMessage);
       const seq = latestRow.seq;
       const time = latestRow.time;
 
@@ -254,8 +261,11 @@ export class ImportService {
           scene: peer.scene,
           peer_uin: peer.uin,
           name,
-          summary,
+          summary: preview.summary,
           summary_seq: seq,
+          summary_sender_uin: preview.senderUin,
+          summary_sender_name: preview.senderName,
+          summary_sender_has_card: -1,
           time,
           unread: 0,
           pinned: 0,

@@ -33,6 +33,7 @@ import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { isFriendListReady } from '@/lib/contacts';
 import { fullDate, messageTime, muteRemaining, muteUntilTime } from '@/lib/format';
+import { useShowFriendRemarkInGroup } from '@/lib/preferences';
 import { core, queryClient } from '@/lib/rpc';
 
 /** Profiles change rarely; one this old is fetched again the next time a card opens. */
@@ -529,6 +530,7 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
   const memberLevelInfo = useQuery(core.contacts.memberLevelInfo.queryOptions({ group }));
   const member = members.data?.find((candidate) => candidate.uin === uin);
   const friend = useFriend(uin).data ?? undefined;
+  const showFriendRemarkInGroup = useShowFriendRemarkInGroup();
   const [nowSeconds, setNowSeconds] = useState(() => Math.floor(Date.now() / 1000));
   const muted = isMemberMuted(member, nowSeconds);
   useEffect(() => {
@@ -541,14 +543,15 @@ export function MemberCard({ group, uin, name, isSelf = false, onMention, onOpen
   const { data } = profile;
   const loading = profile.isPending;
   const location = locationOf(data);
-  const display = member ? memberName(member) : name;
+  const friendRemark = showFriendRemarkInGroup ? friend?.remark : undefined;
+  const display = member ? memberName(member, friendRemark) : name;
   const spaceName = friend ? friendName(friend) : data?.nickname || member?.nickname || display;
   return (
     <>
       <CardHeader
         peer={{ scene: 'friend', uin }}
         name={display}
-        subtitle={member?.card && member.nickname !== member.card ? `昵称：${member.nickname}` : undefined}
+        subtitle={member?.nickname && member.nickname !== display ? `昵称：${member.nickname}` : undefined}
         copyLabel="复制 QQ 号"
         leading={isRobotUin(uin) ? <RobotIcon className="size-4" /> : undefined}
       />

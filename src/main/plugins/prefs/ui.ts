@@ -34,6 +34,7 @@ export interface UiPrefs {
   memberPanelOpen: boolean;
   upToReedit: boolean;
   mentionOnReply: boolean;
+  showFriendRemarkInGroup: boolean;
   composerButtons: ComposerToolbarLayout;
   chatHeaderButtons: ChatHeaderButtonsLayout;
   pinnedNavModules: string[];
@@ -80,6 +81,7 @@ export const defaultUiPrefs: UiPrefs = {
   memberPanelOpen: true,
   upToReedit: false,
   mentionOnReply: false,
+  showFriendRemarkInGroup: true,
   composerButtons: defaultComposerToolbarLayout,
   chatHeaderButtons: defaultChatHeaderButtonsLayout,
   pinnedNavModules: [qzoneNavModuleId],
@@ -223,6 +225,10 @@ export function mergeUiPrefs(base: UiPrefs, raw: unknown): UiPrefs {
     memberPanelOpen: typeof record.memberPanelOpen === 'boolean' ? record.memberPanelOpen : base.memberPanelOpen,
     upToReedit: typeof record.upToReedit === 'boolean' ? record.upToReedit : base.upToReedit,
     mentionOnReply: typeof record.mentionOnReply === 'boolean' ? record.mentionOnReply : base.mentionOnReply,
+    showFriendRemarkInGroup:
+      typeof record.showFriendRemarkInGroup === 'boolean'
+        ? record.showFriendRemarkInGroup
+        : base.showFriendRemarkInGroup,
     composerButtons:
       record.composerButtons === undefined
         ? cloneComposerToolbarLayout(base.composerButtons)
@@ -267,6 +273,7 @@ export function sameUiPrefs(a: UiPrefs, b: UiPrefs): boolean {
     a.memberPanelOpen === b.memberPanelOpen &&
     a.upToReedit === b.upToReedit &&
     a.mentionOnReply === b.mentionOnReply &&
+    a.showFriendRemarkInGroup === b.showFriendRemarkInGroup &&
     sameComposerToolbarLayout(a.composerButtons, b.composerButtons) &&
     sameChatHeaderButtonsLayout(a.chatHeaderButtons, b.chatHeaderButtons) &&
     sameStringArray(a.pinnedNavModules, b.pinnedNavModules) &&

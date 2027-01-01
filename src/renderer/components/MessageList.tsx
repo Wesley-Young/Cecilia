@@ -1,4 +1,4 @@
-import { type MemberRole, memberName } from '@acidify/cecilia-core/model/contact';
+import type { MemberRole } from '@acidify/cecilia-core/model/contact';
 import {
   type ChatMessage,
   isForwardableMessage,
@@ -41,6 +41,7 @@ import { resolveMessageRowKind, useMessageRowLayoutVersion } from '@/lib/extensi
 import type { MessageRowKind } from '@/lib/extensions/types';
 import { messageTime } from '@/lib/format';
 import { getReducedMotion } from '@/lib/media';
+import { displayMemberName, useGroupFriendRemarks } from '@/lib/members';
 import { core, errorMessage, queryClient } from '@/lib/rpc';
 
 /** A time separator appears when this much passes between two messages. */
@@ -382,12 +383,13 @@ export default function MessageList({
     () => new Map((members.data ?? []).map((member) => [member.uin, member] as const)),
     [members.data],
   );
+  const friendRemarks = useGroupFriendRemarks(peer.scene === 'group');
   const resolveMemberName = useCallback(
     (uin: number) => {
       const member = membersByUin.get(uin);
-      return member && memberName(member);
+      return member && displayMemberName(member, friendRemarks);
     },
-    [membersByUin],
+    [membersByUin, friendRemarks],
   );
   const resolveFriendName = useCallback(
     (uin: number) => {

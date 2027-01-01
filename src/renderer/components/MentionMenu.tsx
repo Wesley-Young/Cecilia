@@ -9,7 +9,8 @@ import { type RefObject, useCallback, useEffect, useMemo, useState } from 'react
 import { RobotIcon } from '@/components/MemberBadge';
 import { $createMentionNode } from '@/components/MentionNode';
 import PeerAvatar from '@/components/PeerAvatar';
-import { friendRemarksByUin, memberSearchFields, sortMembers } from '@/lib/members';
+import { displayMemberName, friendRemarksByUin, memberSearchFields, sortMembers } from '@/lib/members';
+import { useShowFriendRemarkInGroup } from '@/lib/preferences';
 import { core } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -33,7 +34,13 @@ class MentionOption extends MenuOption {
   }
 }
 
-function OptionContent({ target }: { target: Target }) {
+function OptionContent({
+  target,
+  friendRemarks,
+}: {
+  target: Target;
+  friendRemarks: ReadonlyMap<number, string> | undefined;
+}) {
   if (target.kind === 'everyone') {
     return (
       <>
@@ -45,7 +52,7 @@ function OptionContent({ target }: { target: Target }) {
     );
   }
   const { member } = target;
-  const name = memberName(member);
+  const name = displayMemberName(member, friendRemarks);
   return (
     <>
       <PeerAvatar peer={{ scene: 'friend', uin: member.uin }} name={name} size="xs" />
@@ -60,13 +67,14 @@ function OptionContent({ target }: { target: Target }) {
 
 interface ListProps {
   options: MentionOption[];
+  friendRemarks: ReadonlyMap<number, string> | undefined;
   selectedIndex: number | null;
   onSelect: (option: MentionOption) => void;
   onHighlight: (index: number) => void;
 }
 
 /** The members to pick from, above the composer. */
-function MentionList({ options, selectedIndex, onSelect, onHighlight }: ListProps) {
+function MentionList({ options, friendRemarks, selectedIndex, onSelect, onHighlight }: ListProps) {
   // The plugin scrolls only lists inside its own anchor, which is at the caret; this one is not, so it scrolls itself
   // to keep the member picked with the arrow keys in view.
   useEffect(() => {
@@ -95,7 +103,7 @@ function MentionList({ options, selectedIndex, onSelect, onHighlight }: ListProp
             selectedIndex === index ? 'bg-default' : ''
           }`}
         >
-          <OptionContent target={option.target} />
+          <OptionContent target={option.target} friendRemarks={friendRemarks} />
         </div>
       ))}
     </div>
@@ -118,6 +126,7 @@ export default function MentionMenu({ group, active, onActiveChange }: Props) {
   const [editor] = useLexicalComposerContext();
   const members = useQuery(core.contacts.members.queryOptions({ group }));
   const friends = useQuery(core.contacts.friends.queryOptions());
+  const showFriendRemarkInGroup = useShowFriendRemarkInGroup();
   const login = useQuery(core.login.state.queryOptions());
   const self = login.data?.kind === 'online' ? login.data.self.uin : undefined;
   const [query, setQuery] = useState<string | null>(null);
@@ -126,6 +135,7 @@ export default function MentionMenu({ group, active, onActiveChange }: Props) {
 
   const open = query !== null;
   const friendRemarks = useMemo(() => (open ? friendRemarksByUin(friends.data) : undefined), [open, friends.data]);
+  const displayRemarks = showFriendRemarkInGroup ? friendRemarks : undefined;
   const index = useMemo(() => {
     if (!open) return undefined;
     const list = members.data ?? [];
@@ -133,12 +143,12 @@ export default function MentionMenu({ group, active, onActiveChange }: Props) {
     const targets: Target[] = [
       ...(me && me.role !== 'member' ? [{ kind: 'everyone' } as const] : []),
       // Listed like the member panel, without its headings; matches that are equally good keep this order.
-      ...sortMembers(list).map((member) => ({ kind: 'member', member }) as const),
+      ...sortMembers(list, displayRemarks).map((member) => ({ kind: 'member', member }) as const),
     ];
     return new SearchIndex(targets, (target) =>
       target.kind === 'everyone' ? { names: ['全体成员'] } : memberSearchFields(target.member, friendRemarks),
     );
-  }, [open, members.data, self, friendRemarks]);
+  }, [open, members.data, self, displayRemarks, friendRemarks]);
   const options = useMemo(
     () =>
       query === null || !index
@@ -189,6 +199,7 @@ export default function MentionMenu({ group, active, onActiveChange }: Props) {
         shown.length === 0 ? null : (
           <MentionList
             options={shown}
+            friendRemarks={displayRemarks}
             selectedIndex={selectedIndex}
             onSelect={selectOptionAndCleanUp}
             onHighlight={setHighlightedIndex}

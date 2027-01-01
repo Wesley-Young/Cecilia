@@ -174,6 +174,8 @@ export class ContactService {
   private friendCategories: FriendCategory[] = [];
   private groups = new Map<number, Group>();
   private members = new Map<number, Map<number, GroupMember>>();
+  /** Observed group card presence (`true` = explicit card, `false` = empty card) from live messages or edits. */
+  private observedMemberCards = new Map<string, boolean>();
   private memberFetches = new Map<number, MemberFetch>();
   private memberLevelInfo = new Map<number, GroupMemberLevelInfo>();
   private memberLevelInfoFetches = new Map<number, Promise<GroupMemberLevelInfo>>();
@@ -361,6 +363,7 @@ export class ContactService {
     this.friendCategories = [];
     this.groups = new Map();
     this.members = new Map();
+    this.observedMemberCards = new Map();
     this.memberFetches = new Map();
     this.memberLevelInfo = new Map();
     this.memberLevelInfoFetches = new Map();
@@ -451,6 +454,16 @@ export class ContactService {
   /** Returns the currently cached member map for a group without triggering a network fetch. */
   cachedGroupMembers(group: number): ReadonlyMap<number, GroupMember> | undefined {
     return this.members.get(group);
+  }
+
+  /**
+   * Whether a group member is known to have an explicit group card (`true`), known not to (`false`), or unknown
+   * (`undefined`) because neither the group's member list nor a live message from them has been observed yet.
+   */
+  memberHasCard(group: number, uin: number): boolean | undefined {
+    const cached = this.members.get(group)?.get(uin);
+    if (cached) return Boolean(cached.card);
+    return this.observedMemberCards.get(`${group}:${uin}`);
   }
 
   /** Returns the currently cached member list for a group, or `null` when not yet fetched. */
@@ -919,10 +932,13 @@ export class ContactService {
   applyMessageSender(message: RemoteMessage) {
     if (message.peer.scene !== 'group') return;
     const group = message.peer.uin;
+    const info = message.senderMember;
+    if (info) {
+      this.observedMemberCards.set(`${group}:${message.sender.uin}`, Boolean(info.card));
+    }
     const members = this.members.get(group);
     const current = members?.get(message.sender.uin);
     if (!members || !current) return;
-    const info = message.senderMember;
     const lastSpokeAt = Math.max(current.lastSpokeAt, message.time);
     const next = info
       ? {
@@ -1099,6 +1115,10 @@ export class ContactService {
     if (uin === this.client.self?.uin) {
       if (!this.groups.delete(group)) return;
       this.members.delete(group);
+      const groupPrefix = `${group}:`;
+      for (const key of this.observedMemberCards.keys()) {
+        if (key.startsWith(groupPrefix)) this.observedMemberCards.delete(key);
+      }
       this.memberFetches.delete(group);
       this.memberLevelInfo.delete(group);
       this.memberLevelInfoFetches.delete(group);
@@ -1941,6 +1961,7 @@ export class ContactService {
   /** Changes a member's group card, here as well as on the server, and announces the change. */
   async setMemberCard(group: number, uin: number, card: string) {
     await this.client.setMemberCard(group, uin, card);
+    this.observedMemberCards.set(`${group}:${uin}`, Boolean(card));
     const members = this.members.get(group);
     const member = members?.get(uin);
     if (members && member) {

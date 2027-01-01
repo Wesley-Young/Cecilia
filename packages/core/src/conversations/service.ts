@@ -7,7 +7,14 @@ import type { ContactService } from '#core/contacts/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { MessageAlert } from '#core/model/alert.ts';
-import { type Conversation, isGroupAssistant, isGroupMuted, isGroupShielded } from '#core/model/contact.ts';
+import {
+  type Conversation,
+  type GroupMember,
+  isGroupAssistant,
+  isGroupMuted,
+  isGroupShielded,
+  memberName,
+} from '#core/model/contact.ts';
 import { type ChatMessage, noticeSegment, recallNotice } from '#core/model/message.ts';
 import { datalineNameOf, type Peer, peerKey, type Scene } from '#core/model/peer.ts';
 import { formatNoticeText, summarize } from '#core/model/segment.ts';
@@ -52,13 +59,31 @@ function isCoveredByRead(
   return false;
 }
 
-function preview(message: ChatMessage) {
+interface PreviewInfo {
+  summary: string;
+  senderUin: number;
+  senderName: string;
+  /** 1 = explicit group card, 0 = known empty group card, -1 = unknown or not applicable. */
+  senderHasCard: number;
+}
+
+function preview(message: ChatMessage, knownHasCard?: boolean): PreviewInfo {
   const notice = recallNotice(message);
-  if (notice !== undefined) return notice;
+  if (notice !== undefined) return { summary: notice, senderUin: 0, senderName: '', senderHasCard: -1 };
   const noticeSeg = noticeSegment(message);
-  if (noticeSeg !== undefined) return formatNoticeText(noticeSeg);
+  if (noticeSeg !== undefined) {
+    return { summary: formatNoticeText(noticeSeg), senderUin: 0, senderName: '', senderHasCard: -1 };
+  }
   const text = summarize(message.segments);
-  return message.peer.scene === 'group' && !message.outgoing ? `${message.sender.name}: ${text}` : text;
+  if (message.peer.scene === 'group' && !message.outgoing) {
+    return {
+      summary: `${message.sender.name}: ${text}`,
+      senderUin: Math.max(message.sender.uin, 0),
+      senderName: message.sender.name,
+      senderHasCard: knownHasCard === undefined ? -1 : knownHasCard ? 1 : 0,
+    };
+  }
+  return { summary: text, senderUin: 0, senderName: '', senderHasCard: -1 };
 }
 
 function detectMentions(
@@ -128,6 +153,38 @@ export class ConversationService {
     return next;
   }
 
+  private previewOf(message: ChatMessage) {
+    const knownHasCard =
+      message.peer.scene === 'group' && !message.outgoing && message.sender.uin > 0
+        ? this.contacts.memberHasCard(message.peer.uin, message.sender.uin)
+        : undefined;
+    return preview(message, knownHasCard);
+  }
+
+  private toPublicConversation(row: ConversationRow): Conversation {
+    if (row.scene !== 'group' || row.summary_sender_uin <= 0 || !row.summary_sender_name) {
+      return toConversation(row);
+    }
+    const knownHasCard = this.contacts.memberHasCard(row.peer_uin, row.summary_sender_uin);
+    let hasCard: boolean;
+    if (knownHasCard !== undefined) {
+      hasCard = knownHasCard;
+    } else if (row.summary_sender_has_card >= 0) {
+      hasCard = row.summary_sender_has_card === 1;
+    } else {
+      const friend = this.contacts.friend(row.summary_sender_uin);
+      hasCard =
+        friend !== undefined &&
+        row.summary_sender_name !== friend.nickname &&
+        row.summary_sender_name !== String(row.summary_sender_uin);
+    }
+    return toConversation(row, {
+      uin: row.summary_sender_uin,
+      name: row.summary_sender_name,
+      hasCard,
+    });
+  }
+
   /** Pinned first, then by the time of the last message. */
   async list(): Promise<Conversation[]> {
     const rows = await this.db
@@ -136,7 +193,7 @@ export class ConversationService {
       .orderBy('pinned', 'desc')
       .orderBy('time', 'desc')
       .execute();
-    return rows.map(toConversation);
+    return rows.map((row) => this.toPublicConversation(row));
   }
 
   private find(peer: Peer) {
@@ -314,12 +371,16 @@ export class ConversationService {
         message.seq !== null && (alreadyRead || (message.outgoing && message.status === 'sent' && nextUnread === 0));
       const nextReadSeq = advancesReadCursor && message.seq !== null ? Math.max(baseReadSeq, message.seq) : baseReadSeq;
       const nextReadTime = advancesReadCursor ? Math.max(baseReadTime, message.time) : baseReadTime;
+      const nextPreview = this.previewOf(message);
       const row: ConversationRow = {
         scene: peer.scene,
         peer_uin: peer.uin,
         name: this.contacts.nameOf(peer) ?? existing?.name ?? String(peer.uin),
-        summary: preview(message),
+        summary: nextPreview.summary,
         summary_seq: nextSummarySeq,
+        summary_sender_uin: nextPreview.senderUin,
+        summary_sender_name: nextPreview.senderName,
+        summary_sender_has_card: nextPreview.senderHasCard,
         time: Math.max(message.time, existing?.time ?? 0),
         unread: nextUnread,
         pinned: existing?.pinned ?? 0,
@@ -358,6 +419,16 @@ export class ConversationService {
                   : undefined) ||
                 rawSenderName ||
                 fallbackUin;
+          const senderFriend = peer.scene === 'group' ? this.contacts.friend(message.sender.uin) : undefined;
+          const knownHasCard =
+            peer.scene === 'group' ? this.contacts.memberHasCard(peer.uin, message.sender.uin) : undefined;
+          const senderHasCard =
+            knownHasCard ??
+            (senderFriend !== undefined &&
+              Boolean(rawSenderName) &&
+              rawSenderName !== fallbackUin &&
+              rawSenderName !== senderFriend.nickname);
+          const senderFriendRemark = !senderHasCard && senderFriend?.remark ? senderFriend.remark : undefined;
           const specialCare = peer.scene === 'friend' && this.contacts.friend(peer.uin)?.specialCare === true;
           const alert: MessageAlert = {
             peer,
@@ -365,6 +436,7 @@ export class ConversationService {
             time: message.time,
             conversationName: row.name,
             senderName: resolvedSenderName,
+            ...(senderFriendRemark ? { senderFriendRemark } : {}),
             senderUin: message.sender.uin,
             body: summarize(message.segments).trim() || '[新消息]',
             ...(mention !== undefined ? { mention } : {}),
@@ -382,11 +454,26 @@ export class ConversationService {
       const existing = await this.find(peer);
       if (!existing) return;
       if (latest) {
-        const summary = preview(latest);
+        const nextPreview = this.previewOf(latest);
         const time = latest.time > 0 ? latest.time : existing.last_seq_time;
         const summarySeq = latest.seq ?? latest.anchorSeq ?? existing.summary_seq;
-        if (summary !== existing.summary || time !== existing.time || summarySeq !== existing.summary_seq) {
-          await this.save({ ...existing, summary, summary_seq: summarySeq, time });
+        if (
+          nextPreview.summary !== existing.summary ||
+          nextPreview.senderUin !== existing.summary_sender_uin ||
+          nextPreview.senderName !== existing.summary_sender_name ||
+          nextPreview.senderHasCard !== existing.summary_sender_has_card ||
+          time !== existing.time ||
+          summarySeq !== existing.summary_seq
+        ) {
+          await this.save({
+            ...existing,
+            summary: nextPreview.summary,
+            summary_seq: summarySeq,
+            summary_sender_uin: nextPreview.senderUin,
+            summary_sender_name: nextPreview.senderName,
+            summary_sender_has_card: nextPreview.senderHasCard,
+            time,
+          });
         }
         return;
       }
@@ -399,8 +486,23 @@ export class ConversationService {
         this.ctx.emit('store/conversation-deleted', { peer });
         return;
       }
-      if (existing.summary !== '' || existing.time !== existing.last_seq_time || existing.summary_seq !== 0) {
-        await this.save({ ...existing, summary: '', summary_seq: 0, time: existing.last_seq_time });
+      if (
+        existing.summary !== '' ||
+        existing.summary_sender_uin !== 0 ||
+        existing.summary_sender_name !== '' ||
+        existing.summary_sender_has_card !== -1 ||
+        existing.time !== existing.last_seq_time ||
+        existing.summary_seq !== 0
+      ) {
+        await this.save({
+          ...existing,
+          summary: '',
+          summary_seq: 0,
+          summary_sender_uin: 0,
+          summary_sender_name: '',
+          summary_sender_has_card: -1,
+          time: existing.last_seq_time,
+        });
       }
     });
   }
@@ -412,12 +514,12 @@ export class ConversationService {
     const seq = message.seq;
     return this.enqueue(peer, async () => {
       const existing = await this.find(peer);
-      const nextSummary = preview(message);
+      const nextPreview = this.previewOf(message);
       if (
         existing &&
         seq <= existing.last_seq &&
         seq <= existing.summary_seq &&
-        (existing.summary !== '' || nextSummary === '')
+        (existing.summary !== '' || nextPreview.summary === '')
       ) {
         return;
       }
@@ -435,8 +537,11 @@ export class ConversationService {
         scene: peer.scene,
         peer_uin: peer.uin,
         name: this.contacts.nameOf(peer) ?? existing?.name ?? String(peer.uin),
-        summary: nextSummary,
+        summary: nextPreview.summary,
         summary_seq: Math.max(existing?.summary_seq ?? 0, seq),
+        summary_sender_uin: nextPreview.senderUin,
+        summary_sender_name: nextPreview.senderName,
+        summary_sender_has_card: nextPreview.senderHasCard,
         time: Math.max(message.time, existing?.time ?? 0),
         unread: existing?.unread ?? 0,
         pinned: existing?.pinned ?? 0,
@@ -768,6 +873,33 @@ export class ConversationService {
     });
   }
 
+  /** Updates a group conversation's summary sender metadata when that member's card or nickname changes. */
+  syncGroupMember(group: number, member: GroupMember) {
+    const peer: Peer = { scene: 'group', uin: group };
+    return this.enqueue(peer, async () => {
+      const existing = await this.find(peer);
+      if (!existing || existing.summary_sender_uin !== member.uin || !existing.summary_sender_name) return;
+      const oldPrefix = `${existing.summary_sender_name}: `;
+      if (!existing.summary.startsWith(oldPrefix)) return;
+      const nextName = memberName(member);
+      const nextHasCard = member.card ? 1 : 0;
+      const nextSummary = `${nextName}: ${existing.summary.slice(oldPrefix.length)}`;
+      if (
+        nextSummary === existing.summary &&
+        nextName === existing.summary_sender_name &&
+        nextHasCard === existing.summary_sender_has_card
+      ) {
+        return;
+      }
+      await this.save({
+        ...existing,
+        summary: nextSummary,
+        summary_sender_name: nextName,
+        summary_sender_has_card: nextHasCard,
+      });
+    });
+  }
+
   /** Clears active interaction flags on a deleted friend's conversation while keeping it in the list for history. */
   onFriendRemoved(uin: number) {
     const peer: Peer = { scene: 'friend', uin };
@@ -831,6 +963,9 @@ export class ConversationService {
         name: this.contacts.nameOf(peer) ?? String(peer.uin),
         summary: '',
         summary_seq: 0,
+        summary_sender_uin: 0,
+        summary_sender_name: '',
+        summary_sender_has_card: -1,
         time: 0,
         unread: 0,
         pinned: 1,
@@ -966,17 +1101,28 @@ export class ConversationService {
           ? latestSent.time
           : Math.max(existing?.last_seq_time ?? 0, node.lastMsgTime);
       const nextTime = Math.max(existing?.time ?? 0, nextLastSeqTime, latestSent?.time ?? 0);
-      const nextPreview = latestSent ? preview(latestSent) : undefined;
+      const nextPreview = latestSent ? this.previewOf(latestSent) : undefined;
       const shouldUpdateSummary =
         latestSent !== undefined &&
         latestSent.seq !== null &&
         (existing === undefined ||
           latestSent.seq > existing.summary_seq ||
-          (existing.summary === '' && nextPreview !== ''));
-      const nextSummary = shouldUpdateSummary && nextPreview !== undefined ? nextPreview : (existing?.summary ?? '');
+          (existing.summary === '' && nextPreview !== undefined && nextPreview.summary !== ''));
+      const nextSummary =
+        shouldUpdateSummary && nextPreview !== undefined ? nextPreview.summary : (existing?.summary ?? '');
       const nextSummarySeq = shouldUpdateSummary
         ? Math.max(existing?.summary_seq ?? 0, latestSent.seq ?? 0)
         : (existing?.summary_seq ?? 0);
+      const nextSummarySenderUin =
+        shouldUpdateSummary && nextPreview !== undefined ? nextPreview.senderUin : (existing?.summary_sender_uin ?? 0);
+      const nextSummarySenderName =
+        shouldUpdateSummary && nextPreview !== undefined
+          ? nextPreview.senderName
+          : (existing?.summary_sender_name ?? '');
+      const nextSummarySenderHasCard =
+        shouldUpdateSummary && nextPreview !== undefined
+          ? nextPreview.senderHasCard
+          : (existing?.summary_sender_has_card ?? -1);
 
       const rawGap = Math.max(0, nextLastSeq - readSeq);
       const incomingAfterRead = batchMessages.filter(
@@ -1051,6 +1197,9 @@ export class ConversationService {
         name,
         summary: nextSummary,
         summary_seq: nextSummarySeq,
+        summary_sender_uin: nextSummarySenderUin,
+        summary_sender_name: nextSummarySenderName,
+        summary_sender_has_card: nextSummarySenderHasCard,
         time: nextTime,
         unread,
         pinned: existing?.pinned ?? 0,
@@ -1160,17 +1309,28 @@ export class ConversationService {
           ? latestSent.time
           : Math.max(existing?.last_seq_time ?? 0, session.lastMsgTime);
       const nextTime = Math.max(existing?.time ?? 0, nextLastSeqTime, latestSent?.time ?? 0);
-      const nextPreview = latestSent ? preview(latestSent) : undefined;
+      const nextPreview = latestSent ? this.previewOf(latestSent) : undefined;
       const shouldUpdateSummary =
         latestSent !== undefined &&
         latestSent.seq !== null &&
         (existing === undefined ||
           latestSent.seq > existing.summary_seq ||
-          (existing.summary === '' && nextPreview !== ''));
-      const nextSummary = shouldUpdateSummary && nextPreview !== undefined ? nextPreview : (existing?.summary ?? '');
+          (existing.summary === '' && nextPreview !== undefined && nextPreview.summary !== ''));
+      const nextSummary =
+        shouldUpdateSummary && nextPreview !== undefined ? nextPreview.summary : (existing?.summary ?? '');
       const nextSummarySeq = shouldUpdateSummary
         ? Math.max(existing?.summary_seq ?? 0, latestSent.seq ?? 0)
         : (existing?.summary_seq ?? 0);
+      const nextSummarySenderUin =
+        shouldUpdateSummary && nextPreview !== undefined ? nextPreview.senderUin : (existing?.summary_sender_uin ?? 0);
+      const nextSummarySenderName =
+        shouldUpdateSummary && nextPreview !== undefined
+          ? nextPreview.senderName
+          : (existing?.summary_sender_name ?? '');
+      const nextSummarySenderHasCard =
+        shouldUpdateSummary && nextPreview !== undefined
+          ? nextPreview.senderHasCard
+          : (existing?.summary_sender_has_card ?? -1);
 
       let sessionReadSeq = Math.max(session.lastReadSeq, 0);
       if (sessionReadSeq === 0 && session.lastReadTime > 0) {
@@ -1267,6 +1427,9 @@ export class ConversationService {
         name,
         summary: nextSummary,
         summary_seq: nextSummarySeq,
+        summary_sender_uin: nextSummarySenderUin,
+        summary_sender_name: nextSummarySenderName,
+        summary_sender_has_card: nextSummarySenderHasCard,
         time: nextTime,
         unread,
         pinned: existing?.pinned ?? 0,
@@ -1303,14 +1466,15 @@ export class ConversationService {
           ? latestSent.time
           : (existing?.last_seq_time ?? 0);
       const nextTime = Math.max(existing?.time ?? 0, nextLastSeqTime, latestSent?.time ?? 0);
-      const nextPreview = latestSent ? preview(latestSent) : undefined;
+      const nextPreview = latestSent ? this.previewOf(latestSent) : undefined;
       const shouldUpdateSummary =
         latestSent !== undefined &&
         latestSent.seq !== null &&
         (existing === undefined ||
           latestSent.seq > existing.summary_seq ||
-          (existing.summary === '' && nextPreview !== ''));
-      const nextSummary = shouldUpdateSummary && nextPreview !== undefined ? nextPreview : (existing?.summary ?? '');
+          (existing.summary === '' && nextPreview !== undefined && nextPreview.summary !== ''));
+      const nextSummary =
+        shouldUpdateSummary && nextPreview !== undefined ? nextPreview.summary : (existing?.summary ?? '');
       const nextSummarySeq = shouldUpdateSummary
         ? Math.max(existing?.summary_seq ?? 0, latestSent.seq ?? 0)
         : (existing?.summary_seq ?? 0);
@@ -1338,6 +1502,9 @@ export class ConversationService {
         name: datalineNameOf(peer.uin),
         summary: nextSummary,
         summary_seq: nextSummarySeq,
+        summary_sender_uin: 0,
+        summary_sender_name: '',
+        summary_sender_has_card: -1,
         time: nextTime,
         unread,
         pinned: existing?.pinned ?? 0,
@@ -1366,6 +1533,9 @@ export class ConversationService {
           name: row.name,
           summary: row.summary,
           summary_seq: row.summary_seq,
+          summary_sender_uin: row.summary_sender_uin,
+          summary_sender_name: row.summary_sender_name,
+          summary_sender_has_card: row.summary_sender_has_card,
           time: row.time,
           unread: row.unread,
           pinned: row.pinned,
@@ -1384,7 +1554,7 @@ export class ConversationService {
         }),
       )
       .execute();
-    this.ctx.emit('store/conversation', toConversation(row));
+    this.ctx.emit('store/conversation', this.toPublicConversation(row));
   }
 
   dispose() {

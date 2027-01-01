@@ -1218,6 +1218,7 @@ export function createShellRouter(
                 memberPanelOpen: z.boolean(),
                 upToReedit: z.boolean(),
                 mentionOnReply: z.boolean(),
+                showFriendRemarkInGroup: z.boolean(),
                 composerButtons: z.object({
                   left: z.array(z.string().min(1).max(128)).max(64),
                   right: z.array(z.string().min(1).max(128)).max(64),

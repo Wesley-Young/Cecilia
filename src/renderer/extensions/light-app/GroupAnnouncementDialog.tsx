@@ -1,4 +1,4 @@
-import { groupName, isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
+import { groupName, isRobotUin } from '@acidify/cecilia-core/model/contact';
 import type { LightAppGroupAnnouncementData } from '@acidify/cecilia-core/model/light-app';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Button, Chip, Dropdown, Modal, Separator, toast } from '@heroui/react';
@@ -18,6 +18,7 @@ import PersonButton from '@/components/PersonButton';
 import { useActiveChatSession } from '@/lib/extensions/chat-session';
 import { useLinkResolution } from '@/lib/extensions/registry';
 import { messageTime } from '@/lib/format';
+import { displayMemberName, useGroupFriendRemarks } from '@/lib/members';
 import { core } from '@/lib/rpc';
 
 function selectedTextIn(container: HTMLElement) {
@@ -64,11 +65,12 @@ function GroupAnnouncementContent({
     ...core.contacts.members.queryOptions({ group: announcement.groupCode ?? 0 }),
     enabled: joinedGroup !== undefined,
   }).data;
+  const friendRemarks = useGroupFriendRemarks(joinedGroup !== undefined);
 
   const senderUin = announcement.senderUin;
   const senderMember = senderUin !== undefined ? members?.find((member) => member.uin === senderUin) : undefined;
   const sender =
-    (senderMember ? memberName(senderMember) : undefined) ||
+    (senderMember ? displayMemberName(senderMember, friendRemarks) : undefined) ||
     fallbackSenderName ||
     (senderUin !== undefined ? String(senderUin) : '');
   const displayTime = announcement.time ?? fallbackTime;

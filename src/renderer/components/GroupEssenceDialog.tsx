@@ -1,4 +1,4 @@
-import { isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
+import { isRobotUin } from '@acidify/cecilia-core/model/contact';
 import type { EssenceSegment, GroupEssenceMessage } from '@acidify/cecilia-core/model/essence';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { Button, Dropdown, Modal, Separator, Spinner, toast } from '@heroui/react';
@@ -33,6 +33,7 @@ import PersonButton from '@/components/PersonButton';
 import { type ClipboardPart, copyParts, selectedPartsIn } from '@/lib/clipboard';
 import { useDisplayTextTransform, useLinkResolution } from '@/lib/extensions/registry';
 import { messageTime } from '@/lib/format';
+import { displayMemberName, useGroupFriendRemarks } from '@/lib/members';
 import { core, errorMessage } from '@/lib/rpc';
 
 /** Pages stay fresh briefly so reopening does not flash a spinner. */
@@ -514,10 +515,11 @@ function GroupEssenceContent({
     ),
   );
   const members = useQuery(core.contacts.members.queryOptions({ group }));
+  const friendRemarks = useGroupFriendRemarks();
 
   const memberNames = useMemo(
-    () => new Map((members.data ?? []).map((member) => [member.uin, memberName(member)])),
-    [members.data],
+    () => new Map((members.data ?? []).map((member) => [member.uin, displayMemberName(member, friendRemarks)])),
+    [members.data, friendRemarks],
   );
   const nameOf = (uin: number, fallback: string) =>
     uin > 0 ? (memberNames.get(uin) ?? (fallback || String(uin))) : fallback;

@@ -39,7 +39,8 @@ import { listTime } from '@/lib/format';
 import { carriesDraggedImage, carriesDroppableFiles, type DroppedPayload, readDroppedFiles } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
 import { useReducedMotion } from '@/lib/media';
-import { setAssistantPinned, useAssistantPinned } from '@/lib/preferences';
+import { friendRemarksByUin } from '@/lib/members';
+import { setAssistantPinned, useAssistantPinned, useShowFriendRemarkInGroup } from '@/lib/preferences';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -83,6 +84,17 @@ function mentionPrefix(conversation: Pick<Conversation, 'atMeSeq' | 'replyMeSeq'
   }
   if (conversation.atAllSeq > 0) return '[@全体成员]';
   return undefined;
+}
+
+/** Replaces an incoming group preview's sender prefix with the user's friend remark when enabled and no card is set. */
+function formatConversationSummary(conversation: Conversation, friendRemarks?: ReadonlyMap<number, string>) {
+  const sender = conversation.summarySender;
+  if (!sender || sender.hasCard || conversation.peer.scene !== 'group' || !friendRemarks) return conversation.summary;
+  const remark = friendRemarks.get(sender.uin);
+  if (!remark) return conversation.summary;
+  const prefix = `${sender.name}: `;
+  if (!conversation.summary.startsWith(prefix)) return conversation.summary;
+  return `${remark}: ${conversation.summary.slice(prefix.length)}`;
 }
 
 interface AssistantSummary {
@@ -151,6 +163,7 @@ interface Props {
 
 const ConversationRow = memo(function ConversationRow({
   conversation,
+  summaryText,
   online,
   readOnly,
   active,
@@ -166,6 +179,7 @@ const ConversationRow = memo(function ConversationRow({
   onSetMsgMask,
 }: {
   conversation: Conversation;
+  summaryText: string;
   online: boolean;
   readOnly: boolean;
   active: boolean;
@@ -249,10 +263,10 @@ const ConversationRow = memo(function ConversationRow({
                 ) : mention ? (
                   <>
                     <span className={active ? 'font-medium text-accent-foreground' : 'text-danger'}>{mention}</span>{' '}
-                    {conversation.summary}
+                    {summaryText}
                   </>
                 ) : (
-                  conversation.summary || '\u00a0'
+                  summaryText || '\u00a0'
                 )}
               </span>
               {conversation.unread > 0 && (
@@ -334,19 +348,19 @@ const ConversationRow = memo(function ConversationRow({
 
 const AssistantRow = memo(function AssistantRow({
   summary,
+  featuredSummary,
   onOpen,
   onMarkAllRead,
 }: {
   summary: AssistantSummary;
+  featuredSummary: string;
   onOpen: () => void;
   onMarkAllRead: () => void;
 }) {
   const [menuAt, setMenuAt] = useState<MenuPosition>();
   const pinned = useAssistantPinned();
   const mention = mentionPrefix(summary.featured);
-  const preview = summary.featured.summary
-    ? `${summary.featured.name}: ${summary.featured.summary}`
-    : summary.featured.name;
+  const preview = featuredSummary ? `${summary.featured.name}: ${featuredSummary}` : summary.featured.name;
 
   const onContextMenu = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -709,6 +723,11 @@ export default function ConversationList({
   }, [activeEntries]);
 
   const friends = useQuery({ ...core.contacts.friends.queryOptions(), enabled: online });
+  const showFriendRemarkInGroup = useShowFriendRemarkInGroup();
+  const friendRemarks = useMemo(
+    () => (showFriendRemarkInGroup ? friendRemarksByUin(friends.data) : undefined),
+    [showFriendRemarkInGroup, friends.data],
+  );
   const friendsReady = isFriendListReady(online, friends.data, friends.isFetching);
   const friendsByUin = useMemo(
     () => new Map((friends.data ?? []).map((friend) => [friend.uin, friend])),
@@ -1382,6 +1401,7 @@ export default function ConversationList({
                   <AssistantRow
                     key={entry.key}
                     summary={entry.summary}
+                    featuredSummary={formatConversationSummary(entry.summary.featured, friendRemarks)}
                     onOpen={openAssistant}
                     onMarkAllRead={handleMarkAssistantRead}
                   />
@@ -1418,6 +1438,7 @@ export default function ConversationList({
                 <ConversationRow
                   key={entry.key}
                   conversation={conversation}
+                  summaryText={formatConversationSummary(conversation, friendRemarks)}
                   online={online}
                   readOnly={readOnly}
                   active={active}

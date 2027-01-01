@@ -325,9 +325,19 @@ function MessagePreviewBody({ request, onClose }: { request: ActivePreviewReques
     setReplyTo(undefined);
   }, []);
 
-  const handleMention = useCallback((targetUin: number | null, name: string) => {
-    composerRef.current?.mention(targetUin, name);
-  }, []);
+  const handleMention = useCallback(
+    (targetUin: number | null, name: string) => {
+      if (group && targetUin !== null && targetUin > 0) {
+        const member = groupMembers.data?.find((item) => item.uin === targetUin);
+        if (member) {
+          composerRef.current?.mention(targetUin, memberName(member));
+          return;
+        }
+      }
+      composerRef.current?.mention(targetUin, name);
+    },
+    [group, groupMembers.data],
+  );
 
   const handleRecordSent = useCallback(() => {
     if (hasNewer) {

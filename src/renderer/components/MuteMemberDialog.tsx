@@ -1,9 +1,4 @@
-import {
-  type GroupMember,
-  maxMemberMuteSeconds,
-  memberName,
-  minMemberMuteSeconds,
-} from '@acidify/cecilia-core/model/contact';
+import { type GroupMember, maxMemberMuteSeconds, minMemberMuteSeconds } from '@acidify/cecilia-core/model/contact';
 import { formatMuteDuration } from '@acidify/cecilia-core/model/segment';
 import { Button, Label, Modal, NumberField } from '@heroui/react';
 import { useMutation } from '@tanstack/react-query';
@@ -11,6 +6,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import PeerAvatar from '@/components/PeerAvatar';
 import { muteUntilTime } from '@/lib/format';
+import { displayMemberName, useGroupFriendRemarks } from '@/lib/members';
 import { core, errorMessage } from '@/lib/rpc';
 
 const minMuteMinutes = minMemberMuteSeconds / 60;
@@ -68,7 +64,8 @@ export default function MuteMemberDialog({ group, member, onClose }: Props) {
   const durationSeconds = totalMinutes * 60;
   const durationLabel = formatMuteDuration(durationSeconds);
   const untilLabel = muteUntilTime(nowSeconds + durationSeconds, nowMs);
-  const name = memberName(member);
+  const friendRemarks = useGroupFriendRemarks();
+  const name = displayMemberName(member, friendRemarks);
 
   const maxHours = Math.floor((maxMuteMinutes - days * minutesPerDay) / minutesPerHour);
   const maxMinutes = maxMuteMinutes - (days * minutesPerDay + hours * minutesPerHour);

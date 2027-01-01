@@ -1,4 +1,4 @@
-import { isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
+import { isRobotUin } from '@acidify/cecilia-core/model/contact';
 import {
   type GroupAlbum,
   type GroupAlbumBatch,
@@ -54,6 +54,7 @@ import { useVideoViewer } from '@/components/VideoViewer';
 import { copyImage } from '@/lib/clipboard';
 import { fullDate, listTime, messageTime, videoDuration } from '@/lib/format';
 import { qzoneMediaUrl } from '@/lib/image-cache';
+import { displayMemberName, useGroupFriendRemarks } from '@/lib/members';
 import { core, errorMessage } from '@/lib/rpc';
 
 /** Album lists and media pages stay fresh briefly so stepping back does not flash a spinner. */
@@ -782,11 +783,12 @@ function GroupAlbumsContent({ group, onClose }: { group: number; onClose: () => 
   );
 
   const members = useQuery(core.contacts.members.queryOptions({ group }));
+  const friendRemarks = useGroupFriendRemarks();
   const memberNames = useMemo(() => {
     const map = new Map<number, string>();
-    for (const member of members.data ?? []) map.set(member.uin, memberName(member));
+    for (const member of members.data ?? []) map.set(member.uin, displayMemberName(member, friendRemarks));
     return map;
-  }, [members.data]);
+  }, [members.data, friendRemarks]);
 
   const nameOf = useCallback(
     (uin: number, fallback: string) => {

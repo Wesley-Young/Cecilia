@@ -32,6 +32,8 @@ export interface MessageAlert {
   conversationName: string;
   /** Display name of the message sender. */
   senderName: string;
+  /** Optional friend remark fallback for a group sender without a group card. */
+  senderFriendRemark?: string | undefined;
   senderUin: number;
   /** Summarized one-line message body without any `"sender: "` prefix. */
   body: string;
@@ -210,6 +212,16 @@ export interface Conversation {
   name: string;
   /** One-line preview of the last message, with the sender's name for groups. */
   summary: string;
+  /** Optional sender metadata for an incoming group message preview, allowing client-side remark display. */
+  summarySender?:
+    | {
+        uin: number;
+        /** Sender name prefix embedded at the start of `summary` (followed by `": "`). */
+        name: string;
+        /** Whether the sender had an explicit group card when `summary` was built. */
+        hasCard: boolean;
+      }
+    | undefined;
   /** Unix time in seconds of the last message; 0 when there is none yet. */
   time: number;
   unread: number;
@@ -763,9 +775,9 @@ export function groupName(group: Pick<Group, 'name' | 'remark' | 'uin'>): string
   return group.remark || group.name || String(group.uin);
 }
 
-/** Preferred display name for a group member: group card, then nickname, then UIN. */
-export function memberName(member: Pick<GroupMember, 'card' | 'nickname' | 'uin'>): string {
-  return member.card || member.nickname || String(member.uin);
+/** Preferred display name for a group member: group card, optional friend remark, then nickname, then UIN. */
+export function memberName(member: Pick<GroupMember, 'card' | 'nickname' | 'uin'>, friendRemark?: string): string {
+  return member.card || friendRemark || member.nickname || String(member.uin);
 }
 
 /** One selectable normal QQ system face entry (filtered for active picker visibility). */

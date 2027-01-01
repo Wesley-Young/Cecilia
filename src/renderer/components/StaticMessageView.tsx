@@ -1,4 +1,3 @@
-import { memberName } from '@acidify/cecilia-core/model/contact';
 import { type ChatMessage, noticeSegment, recallNoticeParts } from '@acidify/cecilia-core/model/message';
 import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
 import type {
@@ -27,6 +26,7 @@ import { collectPictures, ImageViewerProvider } from '@/components/ImageViewer';
 import { MessageBubbleRow, type ResolveMessageRowActions } from '@/components/MessageBubble';
 import { messageTime } from '@/lib/format';
 import { getReducedMotion } from '@/lib/media';
+import { displayMemberName, useGroupFriendRemarks } from '@/lib/members';
 import { core, queryClient } from '@/lib/rpc';
 
 /** A time separator appears when this much passes between two messages (matches main chat). */
@@ -176,6 +176,7 @@ export function StaticMessageBubble({
     if (groupUin === undefined || !cachedMembers.data) return undefined;
     return new Map(cachedMembers.data.map((member) => [member.uin, member] as const));
   }, [groupUin, cachedMembers.data]);
+  const friendRemarks = useGroupFriendRemarks(groupUin !== undefined);
   const resolvedSenderMember =
     senderMember ?? (message.sender.uin > 0 ? cachedMemberMap?.get(message.sender.uin) : undefined);
   const resolvedSenderNameFn = useMemo(() => {
@@ -184,18 +185,18 @@ export function StaticMessageBubble({
         const direct = resolveSenderName(uin);
         if (direct !== undefined) return direct;
         const member = cachedMemberMap.get(uin);
-        return member ? memberName(member) : undefined;
+        return member ? displayMemberName(member, friendRemarks) : undefined;
       };
     }
     if (resolveSenderName) return resolveSenderName;
     if (cachedMemberMap) {
       return (uin: number) => {
         const member = cachedMemberMap.get(uin);
-        return member ? memberName(member) : undefined;
+        return member ? displayMemberName(member, friendRemarks) : undefined;
       };
     }
     return undefined;
-  }, [resolveSenderName, cachedMemberMap]);
+  }, [resolveSenderName, cachedMemberMap, friendRemarks]);
 
   const effectiveMessageKey = messageKey ?? input.id ?? reactId;
   const effectiveAvatarUrl = avatarUrl !== undefined ? avatarUrl : input.sender?.avatarUrl;
@@ -436,6 +437,11 @@ export function StaticMessageList({
     return { rowByKey: byKey, rowKeyById: byId };
   }, [rows]);
 
+  const hasGroupMessages = useMemo(
+    () => messages.some((item) => item.peer?.scene === 'group' && item.peer.uin > 0),
+    [messages],
+  );
+  const friendRemarks = useGroupFriendRemarks(hasGroupMessages);
   const singleGroupUin = useMemo(() => {
     if (members !== undefined) return undefined;
     let found: number | undefined;
@@ -610,7 +616,7 @@ export function StaticMessageList({
       const direct = resolveSenderName?.(uin);
       if (direct !== undefined) return direct;
       const member = resolveMemberForRow(row.message.peer, uin);
-      return member ? memberName(member) : undefined;
+      return member ? displayMemberName(member, friendRemarks) : undefined;
     };
     const handleJump =
       row.replyTargetKey !== undefined && row.replySeq !== undefined

@@ -97,6 +97,7 @@ import {
   setConfirmExternalLinks,
   setFocusComposerOnOpen,
   setMentionOnReply,
+  setShowFriendRemarkInGroup,
   setShowMoreInNavBar,
   setSidebarHeaderMode,
   setTypeToFocusComposer,
@@ -109,6 +110,7 @@ import {
   useFocusComposerOnOpen,
   useMentionOnReply,
   usePinnedNavModules,
+  useShowFriendRemarkInGroup,
   useShowMoreInNavBar,
   useSidebarHeaderMode,
   useTypeToFocusComposer,
@@ -383,6 +385,7 @@ function ChatSection() {
   const typeToFocus = useTypeToFocusComposer();
   const upToReedit = useUpToReeditEnabled();
   const mentionOnReply = useMentionOnReply();
+  const showFriendRemarkInGroup = useShowFriendRemarkInGroup();
   const composerMessageFlow = useComposerMessageFlow();
   const confirmExternalLinks = useConfirmExternalLinks();
   const bindings = useKeybindings();
@@ -469,6 +472,18 @@ function ChatSection() {
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
+      </div>
+
+      <div className="rounded-2xl border border-separator bg-surface p-5">
+        <Switch isSelected={showFriendRemarkInGroup} onChange={setShowFriendRemarkInGroup} className="w-full">
+          <Switch.Content className="flex w-full items-center justify-between gap-4">
+            <Label className="font-semibold text-sm">群聊中显示好友备注</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+          <Description className="ps-0">未设置群名片的好友显示备注，关闭后显示昵称</Description>
+        </Switch>
       </div>
 
       <div className="rounded-2xl border border-separator bg-surface p-5">

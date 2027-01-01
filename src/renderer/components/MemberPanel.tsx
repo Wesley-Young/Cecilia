@@ -1,4 +1,4 @@
-import { type GroupMember, isMemberMuted, isRobotUin, memberName } from '@acidify/cecilia-core/model/contact';
+import { type GroupMember, isMemberMuted, isRobotUin } from '@acidify/cecilia-core/model/contact';
 import { Button, SearchField, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { MicOff, RefreshCw } from 'lucide-react';
@@ -9,7 +9,8 @@ import MemberBadge, { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import PersonButton from '@/components/PersonButton';
 import { muteRemaining, roleLabels } from '@/lib/format';
-import { friendRemarksByUin, memberRoles, memberSearchFields, sortMembers } from '@/lib/members';
+import { displayMemberName, friendRemarksByUin, memberRoles, memberSearchFields, sortMembers } from '@/lib/members';
+import { useShowFriendRemarkInGroup } from '@/lib/preferences';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -39,15 +40,17 @@ function toRows(members: GroupMember[], index: SearchIndex<GroupMember> | undefi
 function MemberRow({
   group,
   member,
+  friendRemarks,
   showRole,
   nowSeconds,
 }: {
   group: number;
   member: GroupMember;
+  friendRemarks: ReadonlyMap<number, string> | undefined;
   showRole: boolean;
   nowSeconds: number;
 }) {
-  const name = memberName(member);
+  const name = displayMemberName(member, friendRemarks);
   const muted = isMemberMuted(member, nowSeconds);
   return (
     <PersonButton
@@ -83,6 +86,7 @@ interface Props {
 function MemberPanelContent({ group, isOpen }: Props) {
   const members = useQuery(core.contacts.members.queryOptions({ group }));
   const friends = useQuery(core.contacts.friends.queryOptions());
+  const showFriendRemarkInGroup = useShowFriendRemarkInGroup();
   const online = useQuery(core.login.state.queryOptions()).data?.kind === 'online';
   const refreshMembers = useMutation({
     ...core.contacts.refreshMembers.mutationOptions(),
@@ -106,15 +110,21 @@ function MemberPanelContent({ group, isOpen }: Props) {
   // Spelling out every name is the costly part of searching, so build the index only while searching. Search results
   // that match equally well keep the listing order.
   const searching = query.trim() !== '';
-  const sorted = useMemo(() => members.data && sortMembers(members.data), [members.data]);
-  const friendRemarks = useMemo(
-    () => (searching ? friendRemarksByUin(friends.data) : undefined),
-    [searching, friends.data],
+  const allFriendRemarks = useMemo(
+    () => (showFriendRemarkInGroup || searching ? friendRemarksByUin(friends.data) : undefined),
+    [showFriendRemarkInGroup, searching, friends.data],
+  );
+  const displayRemarks = showFriendRemarkInGroup ? allFriendRemarks : undefined;
+  const sorted = useMemo(
+    () => members.data && sortMembers(members.data, displayRemarks),
+    [members.data, displayRemarks],
   );
   const index = useMemo(
     () =>
-      searching && sorted ? new SearchIndex(sorted, (member) => memberSearchFields(member, friendRemarks)) : undefined,
-    [searching, sorted, friendRemarks],
+      searching && sorted
+        ? new SearchIndex(sorted, (member) => memberSearchFields(member, allFriendRemarks))
+        : undefined,
+    [searching, sorted, allFriendRemarks],
   );
   const rows = useMemo(() => (sorted ? toRows(sorted, index, query) : []), [sorted, index, query]);
 
@@ -149,6 +159,7 @@ function MemberPanelContent({ group, isOpen }: Props) {
               key={row.key}
               group={group}
               member={row.member}
+              friendRemarks={displayRemarks}
               showRole={Boolean(query.trim())}
               nowSeconds={nowSeconds}
             />

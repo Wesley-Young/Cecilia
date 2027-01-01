@@ -348,7 +348,9 @@ export class NotificationService {
       const cleanBody = sanitizeBody(alert.body);
       if (alert.peer.scene === 'group') {
         const prefix = mentionLabel ? `${mentionLabel} ` : count > 1 ? `[${count} 条] ` : '';
-        body = `${prefix}${alert.senderName}: ${cleanBody}`;
+        const senderName =
+          (this.prefs.get().ui.showFriendRemarkInGroup && alert.senderFriendRemark) || alert.senderName;
+        body = `${prefix}${senderName}: ${cleanBody}`;
       } else {
         body = count > 1 ? `[${count} 条] ${cleanBody}` : cleanBody;
       }

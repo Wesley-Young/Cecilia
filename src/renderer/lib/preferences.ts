@@ -99,6 +99,7 @@ const defaultUiPrefs: UiPrefs = {
   memberPanelOpen: true,
   upToReedit: false,
   mentionOnReply: false,
+  showFriendRemarkInGroup: true,
   composerButtons: {
     left: [...defaultComposerToolbarLayout.left],
     right: [...defaultComposerToolbarLayout.right],
@@ -175,6 +176,7 @@ const selectAssistantPinned = (prefs: ShellPrefsOutput) => prefs.ui.assistantPin
 const selectMemberPanelOpen = (prefs: ShellPrefsOutput) => prefs.ui.memberPanelOpen;
 const selectUpToReedit = (prefs: ShellPrefsOutput) => prefs.ui.upToReedit;
 const selectMentionOnReply = (prefs: ShellPrefsOutput) => prefs.ui.mentionOnReply;
+const selectShowFriendRemarkInGroup = (prefs: ShellPrefsOutput) => prefs.ui.showFriendRemarkInGroup;
 const selectComposerButtons = (prefs: ShellPrefsOutput) => prefs.ui.composerButtons;
 const selectChatHeaderButtons = (prefs: ShellPrefsOutput) => prefs.ui.chatHeaderButtons;
 const selectPinnedNavModules = (prefs: ShellPrefsOutput) => prefs.ui.pinnedNavModules;
@@ -308,6 +310,20 @@ export function setMentionOnReply(next: boolean): void {
 export function useMentionOnReply(): boolean {
   return (
     useQuery({ ...shell.prefs.get.queryOptions(), select: selectMentionOnReply }).data ?? defaultUiPrefs.mentionOnReply
+  );
+}
+
+/** Updates whether group members without a group card show the user's friend remark instead of their nickname. */
+export function setShowFriendRemarkInGroup(next: boolean): void {
+  if (next === getUiPrefs().showFriendRemarkInGroup) return;
+  saveUiPrefsFireAndForget({ showFriendRemarkInGroup: next });
+}
+
+/** Whether group members without a group card show the user's friend remark instead of their nickname (on by default). */
+export function useShowFriendRemarkInGroup(): boolean {
+  return (
+    useQuery({ ...shell.prefs.get.queryOptions(), select: selectShowFriendRemarkInGroup }).data ??
+    defaultUiPrefs.showFriendRemarkInGroup
   );
 }
 

@@ -374,7 +374,9 @@ export function MessageBubbleRow(props: MessageBubbleRowProps) {
   }
 
   const senderName =
-    senderNameOverride ?? (effectiveSenderMember ? memberName(effectiveSenderMember) : message.sender.name);
+    senderNameOverride ??
+    (message.peer.scene === 'group' ? resolveSenderName?.(message.sender.uin) : undefined) ??
+    (effectiveSenderMember ? memberName(effectiveSenderMember) : message.sender.name);
   const standalone = standaloneRenderers.length > 0 && standaloneCtx !== undefined;
   const resolvedShowName =
     showSenderName !== undefined

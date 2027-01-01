@@ -17,6 +17,12 @@ export interface ConversationTable {
   shielded: number;
   /** Seq of the newest message reflected in `summary`; 0 when empty or unknown. */
   summary_seq: number;
+  /** Sender UIN embedded at the start of an incoming group `summary`; 0 when none or not applicable. */
+  summary_sender_uin: number;
+  /** Sender name embedded at the start of an incoming group `summary` (followed by `": "`); empty when not applicable. */
+  summary_sender_name: string;
+  /** Whether the summary sender had an explicit group card: 1 = yes, 0 = no, -1 = unknown. */
+  summary_sender_has_card: number;
   /** The newest seq seen; unread counts only messages past it, so a message is never counted twice. */
   last_seq: number;
   /** Time of the message at `last_seq`, needed to mark friend messages as read. */
@@ -45,11 +51,12 @@ declare module '@fraqjs/plugin-kysely' {
 
 export type ConversationRow = Selectable<ConversationTable>;
 
-export function toConversation(row: ConversationRow): Conversation {
+export function toConversation(row: ConversationRow, summarySender?: Conversation['summarySender']): Conversation {
   return {
     peer: { scene: row.scene, uin: row.peer_uin },
     name: row.name,
     summary: row.summary,
+    ...(summarySender ? { summarySender } : {}),
     time: row.time,
     unread: row.unread,
     pinned: row.pinned === 1,
@@ -236,6 +243,58 @@ export const conversationSchema: SchemaDefinition = {
                 .execute();
             }
           }
+        }
+      },
+    },
+    '009_summary_sender': {
+      async up(db) {
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('summary_sender_uin', 'integer', (column) => column.notNull().defaultTo(0))
+          .execute();
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('summary_sender_name', 'text', (column) => column.notNull().defaultTo(''))
+          .execute();
+        await db.schema
+          .alterTable('cecilia_conversations')
+          .addColumn('summary_sender_has_card', 'integer', (column) => column.notNull().defaultTo(-1))
+          .execute();
+        const messagesTable = await db
+          .selectFrom('sqlite_master')
+          .select('name')
+          .where('type', '=', 'table')
+          .where('name', '=', 'cecilia_messages')
+          .executeTakeFirst();
+        if (!messagesTable) return;
+        const rows = await db
+          .selectFrom('cecilia_conversations')
+          .select(['peer_uin', 'summary', 'summary_seq'])
+          .where('scene', '=', 'group')
+          .where('summary_seq', '>', 0)
+          .execute();
+        for (const row of rows) {
+          const message = await db
+            .selectFrom('cecilia_messages')
+            .select(['sender_uin', 'sender_name'])
+            .where('scene', '=', 'group')
+            .where('peer_uin', '=', row.peer_uin)
+            .where('seq', '=', row.summary_seq)
+            .where('outgoing', '=', 0)
+            .where('status', '=', 'sent')
+            .executeTakeFirst();
+          if (!message || message.sender_uin <= 0 || !message.sender_name) continue;
+          if (!row.summary.startsWith(`${message.sender_name}: `)) continue;
+          await db
+            .updateTable('cecilia_conversations')
+            .set({
+              summary_sender_uin: message.sender_uin,
+              summary_sender_name: message.sender_name,
+              summary_sender_has_card: -1,
+            })
+            .where('scene', '=', 'group')
+            .where('peer_uin', '=', row.peer_uin)
+            .execute();
         }
       },
     },

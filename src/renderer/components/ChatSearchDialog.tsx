@@ -44,6 +44,7 @@ import { RobotIcon } from '@/components/MemberBadge';
 import PeerAvatar from '@/components/PeerAvatar';
 import { fileSize, listTime, videoDuration, voiceDuration } from '@/lib/format';
 import { chatImageOptions, imageUrlLifetime } from '@/lib/image-cache';
+import { displayMemberName, useGroupFriendRemarks } from '@/lib/members';
 import { core, errorMessage } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 
@@ -529,7 +530,32 @@ function ChatSearchContent({
   });
 
   const sendersQuery = useQuery(core.messages.searchSenders.queryOptions({ peer: peerInput }));
-  const senders = sendersQuery.data ?? [];
+  const isGroup = peer.scene === 'group';
+  const groupMembers = useQuery({
+    ...core.contacts.members.queryOptions({ group: isGroup ? peer.uin : 0 }),
+    enabled: isGroup,
+  });
+  const friendRemarks = useGroupFriendRemarks(isGroup);
+  const membersByUin = useMemo(
+    () => (isGroup ? new Map((groupMembers.data ?? []).map((member) => [member.uin, member] as const)) : undefined),
+    [isGroup, groupMembers.data],
+  );
+  const resolveGroupSenderName = useCallback(
+    (uin: number, fallback: string) => {
+      if (!isGroup || !membersByUin) return fallback;
+      const member = membersByUin.get(uin);
+      return member ? displayMemberName(member, friendRemarks) : fallback;
+    },
+    [isGroup, membersByUin, friendRemarks],
+  );
+  const senders = useMemo(() => {
+    const raw = sendersQuery.data ?? [];
+    if (!isGroup || !membersByUin || membersByUin.size === 0) return raw;
+    return raw.map((sender) => {
+      const name = resolveGroupSenderName(sender.uin, sender.name);
+      return name === sender.name ? sender : { ...sender, name };
+    });
+  }, [sendersQuery.data, isGroup, membersByUin, resolveGroupSenderName]);
   const selectedSenderSet = useMemo(() => new Set(selectedSenderUins), [selectedSenderUins]);
   const senderByUin = useMemo(() => new Map(senders.map((sender) => [sender.uin, sender] as const)), [senders]);
 
@@ -597,11 +623,12 @@ function ChatSearchContent({
       for (const hit of page.items) {
         if (seen.has(hit.id)) continue;
         seen.add(hit.id);
-        list.push(hit);
+        const name = resolveGroupSenderName(hit.sender.uin, hit.sender.name);
+        list.push(name === hit.sender.name ? hit : { ...hit, sender: { ...hit.sender, name } });
       }
     }
     return list;
-  }, [search.data]);
+  }, [search.data, resolveGroupSenderName]);
 
   const indexState = useQuery(core.messages.searchIndexState.queryOptions());
   const isIndexing = indexState.data?.indexing === true || search.data?.pages.some((page) => page.indexing) === true;

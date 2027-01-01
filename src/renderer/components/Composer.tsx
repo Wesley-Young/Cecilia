@@ -13,7 +13,7 @@ import { PlainTextExtension } from '@lexical/plain-text';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { ContentEditable } from '@lexical/react/LexicalContentEditable';
 import { LexicalExtensionComposer } from '@lexical/react/LexicalExtensionComposer';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { TRPCClientError } from '@trpc/client';
 import {
   $createLineBreakNode,
@@ -110,6 +110,7 @@ import {
   sortFiles,
 } from '@/lib/image-drop';
 import { useKeybindings } from '@/lib/keybindings';
+import { displayMemberName, useGroupFriendRemarks } from '@/lib/members';
 import {
   type ComposerToolButton,
   type ComposerToolbarSide,
@@ -244,11 +245,22 @@ export function estimateComposerHeight(): number {
 /** The message being replied to, above the text. */
 function ReplyBar({ message, onCancel }: { message: ChatMessage; onCancel: () => void }) {
   const transformText = useDisplayTextTransform();
+  const isGroup = message.peer.scene === 'group';
+  const members = useQuery({
+    ...core.contacts.members.queryOptions({ group: isGroup ? message.peer.uin : 0 }),
+    enabled: isGroup,
+  });
+  const friendRemarks = useGroupFriendRemarks(isGroup);
+  const senderMember =
+    isGroup && message.sender.uin > 0 ? members.data?.find((member) => member.uin === message.sender.uin) : undefined;
+  const senderName = senderMember
+    ? displayMemberName(senderMember, friendRemarks)
+    : message.sender.name || message.sender.uin;
   return (
     <div className="mx-2 mt-2 flex shrink-0 items-center gap-2 rounded-xl bg-default py-1.5 pr-1.5 pl-3 text-xs motion-safe:animate-bar-enter">
       <Quote className="size-3.5 shrink-0 text-muted" aria-label="引用" />
       <p className="min-w-0 flex-1 truncate">
-        <span className="font-medium">{message.sender.name || message.sender.uin}</span>
+        <span className="font-medium">{senderName}</span>
         <span className="text-muted">
           ：<InlineSummary segments={message.segments} transformText={transformText} />
         </span>

@@ -5,6 +5,7 @@ import {
   isGroupAssistant,
   isGroupMuted,
   isGroupShielded,
+  memberName,
 } from '@acidify/cecilia-core/model/contact';
 import type { LoginState } from '@acidify/cecilia-core/model/login';
 import { type ChatMessage, isForwardableMessage } from '@acidify/cecilia-core/model/message';
@@ -585,11 +586,16 @@ const ChatPane = memo(function ChatPane({
         message.sender.uin > 0 &&
         message.sender.uin !== selfUin
       ) {
-        const name = message.sender.name.replace(/^@/, '') || String(message.sender.uin);
+        // Use the public group name (card/nickname) when inserting an outgoing @mention so private remarks are not sent.
+        const member = queryClient
+          .getQueryData(core.contacts.members.queryKey({ group: uin }))
+          ?.find((item) => item.uin === message.sender.uin);
+        const name =
+          (member ? memberName(member) : message.sender.name).replace(/^@/, '') || String(message.sender.uin);
         composer.current?.mention(message.sender.uin, name);
       }
     },
-    [canCompose, dataline, group, mentionOnReply, selfUin],
+    [canCompose, dataline, group, mentionOnReply, selfUin, uin],
   );
   const reedit = useCallback(
     (draft: ComposerDraft) => {
@@ -604,7 +610,18 @@ const ChatPane = memo(function ChatPane({
   const sendBotCommandMutate = sendBotCommand.mutate;
   const actions = useMemo<ChatActions>(
     () => ({
-      mention: (targetUin, name) => composer.current?.mention(targetUin, name),
+      mention: (targetUin, name) => {
+        if (group && targetUin !== null && targetUin > 0) {
+          const member = queryClient
+            .getQueryData(core.contacts.members.queryKey({ group: uin }))
+            ?.find((item) => item.uin === targetUin);
+          if (member) {
+            composer.current?.mention(targetUin, memberName(member));
+            return;
+          }
+        }
+        composer.current?.mention(targetUin, name);
+      },
       openChat: (targetUin) => onOpenChat({ scene: 'friend', uin: targetUin }),
       nudge:
         online && !isReadOnly && !dataline
@@ -666,6 +683,7 @@ const ChatPane = memo(function ChatPane({
       canCompose,
       dataline,
       dismissUnread,
+      group,
       isDeletedFriend,
       isReadOnly,
       nudgeMutate,

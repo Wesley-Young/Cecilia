@@ -1,4 +1,3 @@
-import { memberName } from '@acidify/cecilia-core/model/contact';
 import type { GroupFile, GroupFolder } from '@acidify/cecilia-core/model/group-file';
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { type FileDownloadState, fileDownloadKey } from '@acidify/cecilia-core/model/segment';
@@ -14,6 +13,7 @@ import { FileIcon, FolderIcon } from '@/components/FileIcon';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { cancelDownload, startFileDownload, usePendingDownload } from '@/lib/download';
 import { fileSize, listTime } from '@/lib/format';
+import { displayMemberName, useGroupFriendRemarks } from '@/lib/members';
 import { core, errorMessage, shell, shellClient } from '@/lib/rpc';
 import { SearchIndex } from '@/lib/search';
 import { hasPeerUpload, startUploadBatch, uploadPickedFile, usePeerUpload } from '@/lib/upload';
@@ -356,9 +356,10 @@ function GroupFilesContent({ group, onClose }: { group: number; onClose: () => v
 
   const revealLabel = info.data?.platform === 'darwin' ? '在访达中显示' : '打开所在文件夹';
 
+  const friendRemarks = useGroupFriendRemarks();
   const memberNames = useMemo(
-    () => new Map((members.data ?? []).map((member) => [member.uin, memberName(member)])),
-    [members.data],
+    () => new Map((members.data ?? []).map((member) => [member.uin, displayMemberName(member, friendRemarks)])),
+    [members.data, friendRemarks],
   );
   const nameOf = (uin: number) => (uin > 0 ? (memberNames.get(uin) ?? String(uin)) : '');
 
