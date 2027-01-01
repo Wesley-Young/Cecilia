@@ -94,14 +94,14 @@ const bundledPluginCategoryLabels = {
 
 const bundledPluginCategoryMap = {
   [bundledExtensionIds.quickLogin]: 'qq-ecosystem',
+  [bundledExtensionIds.qmPreview]: 'qq-ecosystem',
+  [bundledExtensionIds.slashFace]: 'qq-ecosystem',
+  [bundledExtensionIds.customFaceSuggest]: 'qq-ecosystem',
+  [bundledExtensionIds.qrScan]: 'qq-ecosystem',
   [bundledExtensionIds.plusOne]: 'chat-enhance',
-  [bundledExtensionIds.slashFace]: 'chat-enhance',
-  [bundledExtensionIds.customFaceSuggest]: 'chat-enhance',
   [bundledExtensionIds.autoPangu]: 'chat-enhance',
   [bundledExtensionIds.imageSummary]: 'chat-enhance',
-  [bundledExtensionIds.qmPreview]: 'chat-enhance',
   [bundledExtensionIds.githubPreview]: 'utilities',
-  [bundledExtensionIds.qrScan]: 'utilities',
   [bundledExtensionIds.windowTitle]: 'utilities',
   [bundledExtensionIds.messagePb]: 'utilities',
 } satisfies Record<BundledExtensionId, BundledPluginCategoryId>;
