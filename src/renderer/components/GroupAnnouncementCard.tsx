@@ -127,7 +127,7 @@ export function GroupAnnouncementCard({
       {content}
     </button>
   ) : (
-    <div onContextMenu={onContextMenu} className={base}>
+    <div onContextMenu={onContextMenu} className={`${base} ring-transition`}>
       {content}
     </div>
   );

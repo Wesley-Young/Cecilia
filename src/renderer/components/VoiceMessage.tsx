@@ -256,7 +256,7 @@ export function VoiceMessage({
       className={`group/voice flex max-w-full items-center gap-1.5 select-none ${playing || !playable ? '' : 'cursor-pointer'} ${
         embedded
           ? 'my-0.5 py-0.5'
-          : `py-2 pr-2.5 pl-2 ${hasMenu && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''}`
+          : `py-2 pr-2.5 pl-2 ring-transition ${hasMenu && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''}`
       } ${className}`}
     >
       <button

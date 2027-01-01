@@ -209,7 +209,7 @@ export function FileCard({
 
   const card =
     !activeContext || downloading ? (
-      <div aria-busy={downloading || undefined} onContextMenu={onContextMenu} className={base}>
+      <div aria-busy={downloading || undefined} onContextMenu={onContextMenu} className={`${base} ring-transition`}>
         {content}
       </div>
     ) : (

@@ -384,7 +384,7 @@ function Picture(props: {
           {...imageAttrs}
           onDoubleClick={onOpen}
           onContextMenu={hasMenu ? openMenu : undefined}
-          className={`${box} ${hasMenu && menuAt ? 'ring-2 ring-focus' : ''}`}
+          className={`${box} ring-transition ${hasMenu && menuAt ? 'ring-2 ring-focus' : ''}`}
           style={style}
         >
           {image}
@@ -1075,7 +1075,7 @@ export function ReplyQuote({
     <button
       type="button"
       onClick={onJump}
-      className={`${quote} cursor-pointer outline-none transition-[filter] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-focus dark:hover:brightness-110`}
+      className={`${quote} cursor-pointer outline-none transition-[filter,box-shadow] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-focus dark:hover:brightness-110`}
     >
       {content}
     </button>

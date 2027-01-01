@@ -239,7 +239,7 @@ export function LightAppCard({
       {content}
     </a>
   ) : (
-    <div onContextMenu={onContextMenu} className={base}>
+    <div onContextMenu={onContextMenu} className={`${base} ring-transition`}>
       {content}
     </div>
   );

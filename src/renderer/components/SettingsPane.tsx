@@ -735,7 +735,7 @@ function AppearanceSection() {
         >
           {accentColors.map((id) => {
             const selected = id === accent;
-            const swatchClass = `flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-accent text-accent-foreground inset-ring inset-ring-foreground/10 outline-none transition-transform ${
+            const swatchClass = `flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-accent text-accent-foreground inset-ring inset-ring-foreground/10 outline-none transition-[transform,box-shadow] ${
               selected
                 ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface'
                 : 'hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface'

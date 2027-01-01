@@ -633,7 +633,7 @@ body {
 
 /* List rows and tactile pills compress quickly on press and spring back on release. */
 @utility press-scale {
-  transition-property: color, background-color, border-color, scale;
+  transition-property: color, background-color, border-color, box-shadow, scale;
   transition-duration: 200ms;
   transition-timing-function: var(--motion-spring-gentle);
 
@@ -648,6 +648,50 @@ body {
 
     &:active {
       scale: none;
+    }
+  }
+}
+
+/* Smoothly animates conditional selection and context-menu rings on both enter and exit. */
+@utility ring-transition {
+  transition-property: box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: var(--motion-snappy);
+
+  @variant motion-reduce {
+    transition-property: none;
+  }
+}
+
+/*
+ * Default focus/selection ring transitions: Tailwind v4 renders `ring-*` via `box-shadow`, which is omitted by
+ * default and by `transition-colors` / `transition-opacity`. Centralizing it here matches HeroUI's ring feel
+ * across message bubbles, cards, and custom focusable controls without repeating transition classes everywhere.
+ */
+@layer base {
+  [class*="focus:ring-"],
+  [class*="focus-visible:ring-"],
+  [class*="focus-within:ring-"] {
+    @variant motion-safe {
+      transition-property: box-shadow;
+      transition-duration: 150ms;
+      transition-timing-function: var(--motion-snappy);
+    }
+  }
+}
+
+@layer utilities {
+  .transition-colors:where([class*="ring-"]) {
+    @variant motion-safe {
+      transition-property:
+        color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from,
+        --tw-gradient-via, --tw-gradient-to, box-shadow;
+    }
+  }
+
+  .transition-opacity:where([class*="ring-"]) {
+    @variant motion-safe {
+      transition-property: opacity, box-shadow;
     }
   }
 }

@@ -462,7 +462,7 @@ export default function CollectionEditorDialog({ editor, groups, online, onClose
             <Modal.Heading>{heading}</Modal.Heading>
           </Modal.Header>
           <Modal.Body
-            className={`flex max-h-[70vh] flex-col gap-3.5 overflow-y-auto rounded-xl transition-colors ${
+            className={`flex max-h-[70vh] flex-col gap-3.5 overflow-y-auto rounded-xl transition-[background-color,box-shadow] ${
               dragging ? 'bg-accent-soft/40 ring-2 ring-accent/50' : ''
             }`}
             onKeyDown={onKeyDown}

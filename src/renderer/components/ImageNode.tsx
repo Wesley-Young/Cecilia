@@ -172,7 +172,7 @@ function PastedImageView({ nodeKey, url, onOpen }: { nodeKey: NodeKey; url: stri
             }
           : undefined
       }
-      className={`block max-h-24 max-w-40 cursor-default rounded-lg ${selected ? 'ring-2 ring-focus' : ''}`}
+      className={`block max-h-24 max-w-40 cursor-default rounded-lg ring-transition ${selected ? 'ring-2 ring-focus' : ''}`}
     />
   );
 }
@@ -240,7 +240,7 @@ function PendingImageView({
         aria-label={label}
         onMouseDown={canOpen ? preventDoubleClickSelection : undefined}
         onDoubleClick={handleDoubleClick}
-        className={`relative flex min-h-12 min-w-12 cursor-default select-none items-center justify-center overflow-hidden rounded-lg bg-default ${
+        className={`relative flex min-h-12 min-w-12 cursor-default select-none items-center justify-center overflow-hidden rounded-lg bg-default ring-transition ${
           selected ? 'ring-2 ring-focus' : ''
         }`}
       >
@@ -271,7 +271,7 @@ function PendingImageView({
       aria-label={label}
       onMouseDown={canOpen ? preventDoubleClickSelection : undefined}
       onDoubleClick={handleDoubleClick}
-      className={`relative flex h-16 w-20 cursor-default select-none flex-col items-center justify-center gap-1 overflow-hidden rounded-lg bg-default text-muted ${
+      className={`relative flex h-16 w-20 cursor-default select-none flex-col items-center justify-center gap-1 overflow-hidden rounded-lg bg-default text-muted ring-transition ${
         selected ? 'ring-2 ring-focus' : ''
       }`}
     >

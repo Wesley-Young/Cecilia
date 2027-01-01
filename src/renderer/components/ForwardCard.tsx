@@ -107,7 +107,11 @@ export function ForwardCard({
   const ring = hasMenu && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : '';
   const base = `block w-64 max-w-full overflow-hidden bg-bubble-in text-left text-bubble-in-foreground ${ring} ${className}`;
   const card = !canOpen ? (
-    <div onContextMenu={onContextMenu} title={unavailable ? '缺少消息资源 ID，无法查看' : undefined} className={base}>
+    <div
+      onContextMenu={onContextMenu}
+      title={unavailable ? '缺少消息资源 ID，无法查看' : undefined}
+      className={`${base} ring-transition`}
+    >
       {content}
     </div>
   ) : (
