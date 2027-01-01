@@ -15,11 +15,11 @@ Design and build external Cecilia plugins targeting Plugin API v1 (`apiVersion: 
 Do not guess or memorize method signatures, slot props, or component props—inspect the SDK types and live examples directly before writing code:
 
 - **SDK types** (in `node_modules/@acidify/cecilia-plugin-sdk/dist/*.d.ts`, or `packages/plugin-sdk/src/*.ts` inside the Cecilia repo):
-  - `index` (`@acidify/cecilia-plugin-sdk`) — manifest, permissions, `configSchema`, `update`, storage/cache, `DisposableBag`
+  - `index` (`@acidify/cecilia-plugin-sdk`) — manifest, permissions, `configSchema`, `update`, storage/cache, `DisposableBag`, `RpcContract`, `RpcValidationError`
   - `model` (`@acidify/cecilia-plugin-sdk/model`) — pure domain types (`ChatMessage`, `Segment`, `Peer`, `Conversation`, etc.) and formatting/predicate helpers
-  - `main` (`@acidify/cecilia-plugin-sdk/main`) — `MainExtensionContext`, `defineMainPlugin()`
+  - `main` (`@acidify/cecilia-plugin-sdk/main`) — `MainExtensionContext`, `defineMainPlugin()`, `createMainRpc()`
   - `protocol` (`@acidify/cecilia-plugin-sdk/protocol`) — `defineService()`, `defineOidbService()`, `definePushService()`, `oidbCommand()`, `ProtocolError`, `ProtocolServiceContext` / `ProtocolIdentityResolver`
-  - `renderer` (`@acidify/cecilia-plugin-sdk/renderer`) — `RendererExtensionContext`, slots, menus, composer, composable message renderers, `getCeciliaSdk()`, `defineRendererPlugin()`
+  - `renderer` (`@acidify/cecilia-plugin-sdk/renderer`) — `RendererExtensionContext`, slots, menus, composer, composable message renderers, `getCeciliaSdk()`, `defineRendererPlugin()`, `createRendererRpc()`
   - `ui` (`@acidify/cecilia-plugin-sdk/ui`) — theme-aware UI bridge primitives and `toast`
   - `vite` (`@acidify/cecilia-plugin-sdk/vite`) — `ceciliaPlugin()`, `ceciliaRendererBridge()`, `validatePluginManifest()`, `packagePluginZip()`
 - **Manifest JSON Schema**: `@acidify/cecilia-plugin-sdk/manifest.schema.json` (set `$schema` in `manifest.json`).
@@ -32,6 +32,11 @@ Do not guess or memorize method signatures, slot props, or component props—ins
   - UI, message rendering, composer tools, panels, nav views, domain events → `renderer` only.
   - Add `main` **only** when you genuinely need Node.js APIs, proxy-aware outbound HTTP (`ctx.net`), encrypted secrets (`ctx.secrets`), OS/tray/notification interception, persistent local files, or low-level protocol services (`ctx.protocol` / `ctx.identity`). Main-process plugins trigger an elevated security warning during installation.
 - **Keep permissions minimal**: every gated API enforces its `manifest.json` permission at runtime. Pure UI/config plugins often need zero permissions.
+- **Type dual-process RPC with a shared `src/contract.ts`**:
+  - Declare a type-only `export type XxxRpcContract = RpcContract<{ queries?, mutations?, events? }>` in `src/contract.ts`, using `import type` for payload/result types so Node or validation dependencies (e.g. Zod) never get bundled into `renderer.mjs`.
+  - On `main`, wrap `ctx` with `createMainRpc<XxxRpcContract>(ctx)` and prefer `register(...)` so missing handlers or mismatched return types fail at compile time; validate untrusted renderer payloads on `main` via `{ input, handler }` (accepts any Standard Schema v1 validator such as Zod/Valibot or a custom parser, mapping failures to `BAD_REQUEST`).
+  - On `renderer`, create `createRendererRpc<XxxRpcContract>(ctx)` once in `activate(ctx)` and pass it to components; use `queryOptions()` for TanStack Query (auto `AbortSignal` forwarding and `DataTag`-typed `queryKey`), `mutate()` for writes or large payloads, and `onEvent()` for main-process pushes.
+  - Because `query` and `mutate` share one main-process handler table over plain JSON (`GET` vs `POST`), keep `queries` and `mutations` method names disjoint (enforced by `RpcContract`) and keep payloads JSON-serializable.
 - **Use low-level protocol services only for long-tail QQ capabilities**:
   - Prefer semantic host APIs (`ctx.chat`, `ctx.contacts`, etc.) whenever available so local caches stay in sync and mock mode works out of the box.
   - For unexposed SSO/OIDB features, define typed services with `defineService()`, `defineOidbService()`, or `definePushService()` (using `@saltify/typeproto` for Protobuf bodies) and consume `ctx.self` / `ctx.app` / `ctx.protocol` from `ProtocolServiceContext` instead of hardcoding client versions or UINs.

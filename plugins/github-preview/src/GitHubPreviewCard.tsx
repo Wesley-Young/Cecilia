@@ -1,4 +1,8 @@
-import { getCeciliaSdk, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
+import {
+  getCeciliaSdk,
+  type RendererExtensionContext,
+  type RendererRpcClient,
+} from '@acidify/cecilia-plugin-sdk/renderer';
 import {
   Chip,
   ContextMenu,
@@ -31,7 +35,8 @@ import {
 } from 'lucide-react';
 import { type MouseEvent, type ReactNode, useEffect, useState } from 'react';
 
-import type { GitHubPreviewData, GitHubPreviewResult, GitHubStatus, GitHubTarget, ParsedGitHubLink } from './links';
+import type { GitHubPreviewRpcContract } from './contract';
+import type { GitHubPreviewData, GitHubTarget, ParsedGitHubLink } from './links';
 
 const previewStaleTime = 10 * 60 * 1000;
 const fetchDelayMs = 150;
@@ -581,13 +586,19 @@ function SkeletonCard({ ctx, link }: { ctx: RendererExtensionContext; link: Pars
  * while loading explicit URLs, stays hidden until verified for speculative shorthand references, and collapses silently
  * when the target is private, missing, skipped, rate-limited, or unreachable.
  */
-export function GitHubPreviewCard({ ctx, link }: { ctx: RendererExtensionContext; link: ParsedGitHubLink }) {
+export function GitHubPreviewCard({
+  ctx,
+  rpc,
+  link,
+}: {
+  ctx: RendererExtensionContext;
+  rpc: RendererRpcClient<GitHubPreviewRpcContract>;
+  link: ParsedGitHubLink;
+}) {
   const queryClient = useQueryClient();
   const speculative = link.speculative === true;
-  const previewQueryKey = ctx.rpc.queryKey('preview', link.target);
-  const [ready, setReady] = useState(
-    () => queryClient.getQueryData<GitHubPreviewResult>(previewQueryKey) !== undefined,
-  );
+  const previewOptions = rpc.queryOptions('preview', link.target);
+  const [ready, setReady] = useState(() => queryClient.getQueryData(previewOptions.queryKey) !== undefined);
 
   useEffect(() => {
     if (ready) return;
@@ -596,8 +607,7 @@ export function GitHubPreviewCard({ ctx, link }: { ctx: RendererExtensionContext
   }, [ready, speculative]);
 
   const query = useQuery({
-    queryKey: previewQueryKey,
-    queryFn: ({ signal }) => ctx.rpc.query<GitHubPreviewResult>('preview', link.target, { signal }),
+    ...previewOptions,
     staleTime: previewStaleTime,
     retry: false,
     enabled: ready,
@@ -607,9 +617,8 @@ export function GitHubPreviewCard({ ctx, link }: { ctx: RendererExtensionContext
   useEffect(() => {
     if (result?.status !== 'rate-limited') return;
     const { resetAt } = result;
-    const statusKey = ctx.rpc.queryKey('status');
-    queryClient.setQueryData<GitHubStatus>(statusKey, (prev) => (prev ? { ...prev, rateLimitedUntil: resetAt } : prev));
-  }, [ctx, queryClient, result]);
+    queryClient.setQueryData(rpc.queryKey('status'), (prev) => (prev ? { ...prev, rateLimitedUntil: resetAt } : prev));
+  }, [rpc, queryClient, result]);
 
   if (!ready || query.isPending) {
     return speculative ? null : <SkeletonCard ctx={ctx} link={link} />;

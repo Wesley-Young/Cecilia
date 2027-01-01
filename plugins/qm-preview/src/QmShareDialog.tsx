@@ -1,10 +1,15 @@
 import { friendName, type Peer } from '@acidify/cecilia-plugin-sdk/model';
-import { getCeciliaSdk, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
+import {
+  getCeciliaSdk,
+  type RendererExtensionContext,
+  type RendererRpcClient,
+} from '@acidify/cecilia-plugin-sdk/renderer';
 import { Avatar, Button, Chip, Dialog, QrCode, Skeleton, toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { useQuery } from '@tanstack/react-query';
 import { CircleAlert, Copy, Link2, RotateCw, User, Users } from 'lucide-react';
 
-import type { ParsedQmLink, QmPreviewResult } from './links';
+import type { QmPreviewRpcContract } from './contract';
+import type { ParsedQmLink } from './links';
 
 const previewStaleTime = 30 * 60 * 1000;
 
@@ -21,19 +26,20 @@ function copyText(value: string, successMessage: string) {
  */
 export function QmShareDialog({
   ctx,
+  rpc,
   link,
   onClose,
   onOpenPeer,
 }: {
   ctx: RendererExtensionContext;
+  rpc: RendererRpcClient<QmPreviewRpcContract>;
   link: ParsedQmLink | undefined;
   onClose: () => void;
   onOpenPeer?: (peer: Peer) => void;
 }) {
   const payload = link?.target ?? { kind: 'short' as const, code: 'placeholder' };
   const query = useQuery({
-    queryKey: ctx.rpc.queryKey('preview', payload),
-    queryFn: () => ctx.rpc.query<QmPreviewResult>('preview', payload),
+    ...rpc.queryOptions('preview', payload),
     staleTime: previewStaleTime,
     retry: false,
     enabled: link !== undefined,

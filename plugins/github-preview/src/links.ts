@@ -1,8 +1,8 @@
 import { type Segment, splitTextLinks } from '@acidify/cecilia-plugin-sdk/model';
 
-import type { GitHubPreviewData, GitHubPreviewResult, GitHubStatus, GitHubTarget } from './schema';
+import type { GitHubPreviewData, GitHubTarget } from './schema';
 
-export type { GitHubPreviewData, GitHubPreviewResult, GitHubStatus, GitHubTarget };
+export type { GitHubPreviewData, GitHubTarget };
 
 export interface ParsedGitHubLink {
   /** Stable deduplication key for this GitHub resource. */

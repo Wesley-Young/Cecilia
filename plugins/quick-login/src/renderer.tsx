@@ -1,16 +1,9 @@
-import { defineRendererPlugin, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
+import { createRendererRpc, defineRendererPlugin, type RendererRpcClient } from '@acidify/cecilia-plugin-sdk/renderer';
 import { Button, Chip, type PluginChipColor, SettingRow, Spinner, Stack, toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-type QuickLoginStateKind = 'waiting-login' | 'starting' | 'running' | 'mock-unsupported' | 'error';
-
-interface QuickLoginStatus {
-  state: QuickLoginStateKind;
-  port: number | null;
-  uin: number | null;
-  error?: string | undefined;
-}
+import type { QuickLoginRpcContract, QuickLoginStateKind } from './contract';
 
 const stateLabels = {
   'waiting-login': '等待登录',
@@ -28,25 +21,22 @@ const stateColors = {
   error: 'danger',
 } satisfies Record<QuickLoginStateKind, PluginChipColor>;
 
-function QuickLoginSettings({ ctx }: { ctx: RendererExtensionContext }) {
+function QuickLoginSettings({ rpc }: { rpc: RendererRpcClient<QuickLoginRpcContract> }) {
   const queryClient = useQueryClient();
-  const statusQueryKey = ctx.rpc.queryKey('status');
-  const statusQuery = useQuery({
-    queryKey: statusQueryKey,
-    queryFn: () => ctx.rpc.query<QuickLoginStatus>('status'),
-  });
+  const statusOptions = rpc.queryOptions('status');
+  const statusQuery = useQuery(statusOptions);
 
   useEffect(() => {
-    const off = ctx.rpc.onEvent<QuickLoginStatus>('status', (next) => {
-      queryClient.setQueryData(statusQueryKey, next);
+    const off = rpc.onEvent('status', (next) => {
+      queryClient.setQueryData(rpc.queryKey('status'), next);
     });
     return () => off();
-  }, [ctx, queryClient, statusQueryKey]);
+  }, [rpc, queryClient]);
 
   const refresh = useMutation({
-    mutationFn: () => ctx.rpc.mutate<QuickLoginStatus>('refresh'),
+    mutationFn: () => rpc.mutate('refresh'),
     onSuccess: (next) => {
-      queryClient.setQueryData(statusQueryKey, next);
+      queryClient.setQueryData(rpc.queryKey('status'), next);
       if (next.state === 'running') toast('快捷登录凭据已刷新');
       else if (next.state === 'error' && next.error) toast.danger(next.error);
     },
@@ -116,6 +106,7 @@ function QuickLoginSettings({ ctx }: { ctx: RendererExtensionContext }) {
 
 export const quickLoginRendererPlugin = defineRendererPlugin({
   activate(ctx) {
-    ctx.settings.registerPanel(() => <QuickLoginSettings ctx={ctx} />);
+    const rpc = createRendererRpc<QuickLoginRpcContract>(ctx);
+    ctx.settings.registerPanel(() => <QuickLoginSettings rpc={rpc} />);
   },
 });

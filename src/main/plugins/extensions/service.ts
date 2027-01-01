@@ -358,6 +358,13 @@ function toTRPCError(error: unknown) {
       cause: error,
     });
   }
+  if (error instanceof Error && error.name === 'RpcValidationError') {
+    return new TRPCError({
+      code: 'BAD_REQUEST',
+      message: error.message || '参数无效',
+      cause: error,
+    });
+  }
   return new TRPCError({
     code: 'INTERNAL_SERVER_ERROR',
     message: error instanceof Error ? error.message : '操作失败，请稍后重试',

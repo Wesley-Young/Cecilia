@@ -1,11 +1,17 @@
 import type { Segment } from '@acidify/cecilia-plugin-sdk/model';
-import { defineRendererPlugin, type RendererExtensionContext } from '@acidify/cecilia-plugin-sdk/renderer';
+import {
+  createRendererRpc,
+  defineRendererPlugin,
+  type RendererExtensionContext,
+  type RendererRpcClient,
+} from '@acidify/cecilia-plugin-sdk/renderer';
 import { Button, Checkbox, Stack, TextField, toast } from '@acidify/cecilia-plugin-sdk/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useMemo, useState } from 'react';
 
+import type { GitHubPreviewRpcContract } from './contract';
 import { GitHubPreviewCard } from './GitHubPreviewCard';
-import { extractGitHubLinks, type GitHubStatus } from './links';
+import { extractGitHubLinks } from './links';
 
 function formatResetTime(timestampMs: number) {
   const date = new Date(timestampMs);
@@ -14,12 +20,19 @@ function formatResetTime(timestampMs: number) {
   return `${hh}:${mm}`;
 }
 
-function GitHubPreviewSlot({ ctx, segments }: { ctx: RendererExtensionContext; segments: readonly Segment[] }) {
+function GitHubPreviewSlot({
+  ctx,
+  rpc,
+  segments,
+}: {
+  ctx: RendererExtensionContext;
+  rpc: RendererRpcClient<GitHubPreviewRpcContract>;
+  segments: readonly Segment[];
+}) {
   const config = ctx.config.useConfig<{ enhanced?: boolean }>();
   const enhancedOption = config.enhanced === true;
   const statusQuery = useQuery({
-    queryKey: ctx.rpc.queryKey('status'),
-    queryFn: () => ctx.rpc.query<GitHubStatus>('status'),
+    ...rpc.queryOptions('status'),
     enabled: enhancedOption,
   });
   const status = statusQuery.data;
@@ -29,38 +42,35 @@ function GitHubPreviewSlot({ ctx, segments }: { ctx: RendererExtensionContext; s
   return (
     <>
       {links.map((link) => (
-        <GitHubPreviewCard key={link.key} ctx={ctx} link={link} />
+        <GitHubPreviewCard key={link.key} ctx={ctx} rpc={rpc} link={link} />
       ))}
     </>
   );
 }
 
 function GitHubPreviewSettings({
-  ctx,
+  rpc,
   config,
   updateConfig,
 }: {
-  ctx: RendererExtensionContext;
+  rpc: RendererRpcClient<GitHubPreviewRpcContract>;
   config: Record<string, unknown>;
   updateConfig: (patch: Record<string, unknown>) => Promise<void>;
 }) {
   const queryClient = useQueryClient();
-  const statusQueryKey = ctx.rpc.queryKey('status');
-  const statusQuery = useQuery({
-    queryKey: statusQueryKey,
-    queryFn: () => ctx.rpc.query<GitHubStatus>('status'),
-  });
+  const statusOptions = rpc.queryOptions('status');
+  const statusQuery = useQuery(statusOptions);
   const status = statusQuery.data;
   const enhanced = config.enhanced === true;
   const [draft, setDraft] = useState('');
   const setToken = useMutation({
-    mutationFn: (token: string) => ctx.rpc.mutate<GitHubStatus>('setToken', { token }),
+    mutationFn: (token: string) => rpc.mutate('setToken', { token }),
     onSuccess: async (next, token) => {
       setDraft('');
       const hasNextToken = Boolean(token.trim());
       if (!hasNextToken) await updateConfig({ enhanced: false });
-      queryClient.setQueryData(statusQueryKey, next);
-      await ctx.rpc.invalidate('preview');
+      queryClient.setQueryData(statusOptions.queryKey, next);
+      await rpc.invalidate('preview');
       toast(hasNextToken ? 'GitHub Token 已保存' : 'GitHub Token 已清除');
     },
     onError: (error) => toast.danger(error instanceof Error && error.message ? error.message : '保存失败'),
@@ -125,13 +135,14 @@ function GitHubPreviewSettings({
 
 export const githubPreviewRendererPlugin = defineRendererPlugin({
   activate(ctx) {
+    const rpc = createRendererRpc<GitHubPreviewRpcContract>(ctx);
     ctx.slots.register('message.below', {
       id: 'github-links',
       when: ({ standalone }) => !standalone,
-      render: ({ segments }) => <GitHubPreviewSlot ctx={ctx} segments={segments} />,
+      render: ({ segments }) => <GitHubPreviewSlot ctx={ctx} rpc={rpc} segments={segments} />,
     });
     ctx.settings.registerPanel(({ config, updateConfig }) => (
-      <GitHubPreviewSettings ctx={ctx} config={config} updateConfig={updateConfig} />
+      <GitHubPreviewSettings rpc={rpc} config={config} updateConfig={updateConfig} />
     ));
   },
 });

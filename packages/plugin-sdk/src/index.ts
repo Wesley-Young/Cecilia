@@ -230,6 +230,19 @@ export interface ExtensionEvent {
   payload?: unknown;
 }
 
+export {
+  type AnyRpcContract,
+  type NormalizedRpcContract,
+  type RpcContract,
+  type RpcContractDefinition,
+  type RpcProcedureDef,
+  type RpcProcedureInput,
+  type RpcProcedureOutput,
+  RpcValidationError,
+  type StandardSchemaIssue,
+  type StandardSchemaV1,
+} from './rpc.ts';
+
 /** Cleanup callback returned by extension registrations. */
 export type Disposable = () => void;
 

@@ -1,5 +1,11 @@
-import { defineMainPlugin, type ExtensionLogger, type MainExtensionContext } from '@acidify/cecilia-plugin-sdk/main';
+import {
+  createMainRpc,
+  defineMainPlugin,
+  type ExtensionLogger,
+  type MainExtensionContext,
+} from '@acidify/cecilia-plugin-sdk/main';
 
+import type { GitHubPreviewRpcContract } from './contract.ts';
 import {
   type GitHubCommitPreview,
   type GitHubIssuePreview,
@@ -859,9 +865,18 @@ export const githubPreviewMainPlugin = defineMainPlugin({
       () => runtime.clearCache(),
       () => [cacheFile],
     );
-    ctx.rpc.handle('preview', (input) => runtime.preview(githubTargetSchema.parse(input)));
-    ctx.rpc.handle('status', () => runtime.getStatus());
-    ctx.rpc.handle('setToken', (input) => runtime.setToken(githubSetTokenSchema.parse(input).token));
+    const rpc = createMainRpc<GitHubPreviewRpcContract>(ctx);
+    rpc.register({
+      preview: {
+        input: githubTargetSchema,
+        handler: (target) => runtime.preview(target),
+      },
+      status: () => runtime.getStatus(),
+      setToken: {
+        input: githubSetTokenSchema,
+        handler: ({ token }) => runtime.setToken(token),
+      },
+    });
   },
 });
 

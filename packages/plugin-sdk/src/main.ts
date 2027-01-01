@@ -73,6 +73,15 @@ import type {
   ResolveUidOptions,
   ResolveUinOptions,
 } from './protocol.ts';
+import {
+  type AnyRpcContract,
+  type MainRpcInputValidator,
+  type RpcEventEmitArgs,
+  type RpcProcedureDef,
+  type RpcProcedureInput,
+  type RpcProcedureOutput,
+  validateRpcInput,
+} from './rpc.ts';
 
 export type {
   ExtensionAccountSnapshot,
@@ -456,6 +465,89 @@ export interface MainExtensionModule {
 export interface MainExtensionDefinition extends MainExtensionModule {
   manifest: ExtensionManifest;
   defaultConfig?: Record<string, unknown>;
+}
+
+export type { MainRpcInputValidator };
+
+type MainRpcProcedures<TContract extends AnyRpcContract> = TContract['queries'] & TContract['mutations'];
+
+/** All query and mutation method names declared on a plugin RPC contract. */
+export type MainRpcMethodName<TContract extends AnyRpcContract> = keyof MainRpcProcedures<TContract> & string;
+
+/** All push event names declared on a plugin RPC contract. */
+export type MainRpcEventName<TContract extends AnyRpcContract> = keyof TContract['events'] & string;
+
+/** Typed handler function registered on the main-process side of a plugin RPC contract. */
+export type MainRpcHandler<TInput, TOutput> = (input: TInput, signal: AbortSignal) => TOutput | Promise<TOutput>;
+
+/** Handler paired with a runtime input validator (Standard Schema v1 such as Zod/Valibot, or a custom parser). */
+export interface MainRpcValidatedHandler<TInput, TOutput> {
+  readonly input: MainRpcInputValidator<TInput>;
+  readonly handler: MainRpcHandler<TInput, TOutput>;
+}
+
+/** Single handler registration entry accepted by `createMainRpc(...).handle` and `.register`. */
+export type MainRpcHandlerEntry<TInput, TOutput> =
+  | MainRpcHandler<TInput, TOutput>
+  | MainRpcValidatedHandler<TInput, TOutput>;
+
+type MainRpcProcedureEntry<TProc> = TProc extends RpcProcedureDef
+  ? MainRpcHandlerEntry<RpcProcedureInput<TProc>, RpcProcedureOutput<TProc>>
+  : never;
+
+/** Complete handler map covering every query and mutation declared on a plugin RPC contract. */
+export type MainRpcHandlers<TContract extends AnyRpcContract> = {
+  [K in MainRpcMethodName<TContract>]: MainRpcProcedureEntry<MainRpcProcedures<TContract>[K]>;
+};
+
+/** Compile-time typed facade over `ctx.rpc` for a plugin's main-process entrypoint. */
+export interface MainRpcClient<TContract extends AnyRpcContract> {
+  handle<K extends MainRpcMethodName<TContract>>(
+    method: K,
+    entry: MainRpcProcedureEntry<MainRpcProcedures<TContract>[K]>,
+  ): Disposable;
+  register(handlers: MainRpcHandlers<TContract>): Disposable;
+  emit<K extends MainRpcEventName<TContract>>(event: K, ...args: RpcEventEmitArgs<TContract['events'][K]>): void;
+}
+
+/** Wraps `ctx.rpc` with compile-time contract checking and optional runtime input validation. */
+export function createMainRpc<TContract extends AnyRpcContract>(
+  ctx: Pick<MainExtensionContext, 'rpc'>,
+): MainRpcClient<TContract> {
+  const handle = <K extends MainRpcMethodName<TContract>>(
+    method: K,
+    entry: MainRpcProcedureEntry<MainRpcProcedures<TContract>[K]>,
+  ): Disposable => {
+    if (typeof entry === 'function') {
+      return ctx.rpc.handle(method, (input, signal) => entry(input as never, signal));
+    }
+    return ctx.rpc.handle(method, async (rawInput, signal) => {
+      const validated = await validateRpcInput(entry.input, rawInput);
+      return await entry.handler(validated as never, signal);
+    });
+  };
+
+  return {
+    handle,
+    register(handlers) {
+      const disposables: Disposable[] = [];
+      for (const method of Object.keys(handlers) as MainRpcMethodName<TContract>[]) {
+        disposables.push(handle(method, handlers[method]));
+      }
+      return () => {
+        for (let i = disposables.length - 1; i >= 0; i -= 1) {
+          disposables[i]?.();
+        }
+      };
+    },
+    emit(event, ...args) {
+      if (args.length > 0 && args[0] !== undefined) {
+        ctx.rpc.emit(event, args[0]);
+      } else {
+        ctx.rpc.emit(event);
+      }
+    },
+  };
 }
 
 /** Identity helper providing type checking and autocompletion for an external plugin's main-process entry module. */

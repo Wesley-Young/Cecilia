@@ -1,3 +1,5 @@
+import type { RpcContract } from '@acidify/cecilia-plugin-sdk';
+
 /** Runtime state of the desktop web quick-login (`localhost.ptlogin2.qq.com`) TCP relay. */
 export type QuickLoginStateKind = 'waiting-login' | 'starting' | 'running' | 'mock-unsupported' | 'error';
 
@@ -10,3 +12,15 @@ export interface QuickLoginStatus {
   /** Human-readable error message when `state` is `'error'`. */
   error?: string | undefined;
 }
+
+export type QuickLoginRpcContract = RpcContract<{
+  queries: {
+    status: { output: QuickLoginStatus };
+  };
+  mutations: {
+    refresh: { output: QuickLoginStatus };
+  };
+  events: {
+    status: QuickLoginStatus;
+  };
+}>;

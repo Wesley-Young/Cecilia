@@ -1,4 +1,4 @@
-import type { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { DataTag, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type * as React from 'react';
 import type { ReactNode } from 'react';
 import type { Fragment as JsxFragment, jsx, jsxs } from 'react/jsx-runtime';
@@ -62,6 +62,7 @@ import type {
   VoiceEncodeOptions,
   VoiceEncodeResult,
 } from './model.ts';
+import type { AnyRpcContract, RpcCallArgs, RpcPayloadArgs, RpcProcedureOutput } from './rpc.ts';
 import type { CeciliaUiBridge } from './ui.ts';
 
 export type {
@@ -1214,6 +1215,94 @@ export function getCeciliaSdk(): CeciliaRendererSdk {
 /** Creates a Chinese pinyin-aware search index backed by Cecilia's shared renderer runtime. */
 export function createSearchIndex<T>(items: readonly T[], fields: (item: T) => SearchFields): SearchMatcher<T> {
   return getCeciliaSdk().createSearchIndex(items, fields);
+}
+
+/** Query method names declared on a plugin RPC contract. */
+export type RendererRpcQueryName<TContract extends AnyRpcContract> = keyof TContract['queries'] & string;
+
+/** Mutation method names declared on a plugin RPC contract. */
+export type RendererRpcMutationName<TContract extends AnyRpcContract> = keyof TContract['mutations'] & string;
+
+/** Push event names declared on a plugin RPC contract. */
+export type RendererRpcEventName<TContract extends AnyRpcContract> = keyof TContract['events'] & string;
+
+/** TanStack Query options object returned by `createRendererRpc(...).queryOptions(...)`. */
+export interface RendererRpcQueryOptions<TOutput> {
+  readonly queryKey: DataTag<readonly unknown[], TOutput>;
+  readonly queryFn: (context: { readonly signal: AbortSignal }) => Promise<TOutput>;
+}
+
+/** Compile-time typed facade over `ctx.rpc` for a plugin's renderer-process entrypoint. */
+export interface RendererRpcClient<TContract extends AnyRpcContract> {
+  query<K extends RendererRpcQueryName<TContract>>(
+    method: K,
+    ...args: RpcCallArgs<TContract['queries'][K], RendererRpcCallOptions>
+  ): Promise<RpcProcedureOutput<TContract['queries'][K]>>;
+  mutate<K extends RendererRpcMutationName<TContract>>(
+    method: K,
+    ...args: RpcCallArgs<TContract['mutations'][K], RendererRpcCallOptions>
+  ): Promise<RpcProcedureOutput<TContract['mutations'][K]>>;
+  queryKey(): readonly unknown[];
+  queryKey<K extends RendererRpcQueryName<TContract>>(
+    method: K,
+    ...args: RpcPayloadArgs<TContract['queries'][K]>
+  ): DataTag<readonly unknown[], RpcProcedureOutput<TContract['queries'][K]>>;
+  queryOptions<K extends RendererRpcQueryName<TContract>>(
+    method: K,
+    ...args: RpcPayloadArgs<TContract['queries'][K]>
+  ): RendererRpcQueryOptions<RpcProcedureOutput<TContract['queries'][K]>>;
+  invalidate(method?: RendererRpcQueryName<TContract>): Promise<void>;
+  onEvent<K extends RendererRpcEventName<TContract>>(
+    event: K,
+    listener: (payload: TContract['events'][K]) => void,
+  ): Disposable;
+}
+
+/** Wraps `ctx.rpc` with compile-time contract checking and TanStack Query integration. */
+export function createRendererRpc<TContract extends AnyRpcContract>(
+  ctx: Pick<RendererExtensionContext, 'rpc'>,
+): RendererRpcClient<TContract> {
+  function queryKey(): readonly unknown[];
+  function queryKey<K extends RendererRpcQueryName<TContract>>(
+    method: K,
+    ...args: RpcPayloadArgs<TContract['queries'][K]>
+  ): DataTag<readonly unknown[], RpcProcedureOutput<TContract['queries'][K]>>;
+  function queryKey(method?: string, payload?: unknown) {
+    return method === undefined
+      ? ctx.rpc.queryKey()
+      : payload === undefined
+        ? ctx.rpc.queryKey(method)
+        : ctx.rpc.queryKey(method, payload);
+  }
+
+  return {
+    query(method, ...args) {
+      const [payload, options] = args;
+      return ctx.rpc.query(method, payload, options) as Promise<never>;
+    },
+    mutate(method, ...args) {
+      const [payload, options] = args;
+      return ctx.rpc.mutate(method, payload, options) as Promise<never>;
+    },
+    queryKey,
+    queryOptions(method, ...args) {
+      const [payload] = args;
+      const key = (payload === undefined ? ctx.rpc.queryKey(method) : ctx.rpc.queryKey(method, payload)) as DataTag<
+        readonly unknown[],
+        never
+      >;
+      return {
+        queryKey: key,
+        queryFn: ({ signal }) => ctx.rpc.query(method, payload, { signal }) as Promise<never>,
+      };
+    },
+    invalidate(method) {
+      return ctx.rpc.invalidate(method);
+    },
+    onEvent(event, listener) {
+      return ctx.rpc.onEvent(event, listener);
+    },
+  };
 }
 
 /** Identity helper providing type checking and autocompletion for an external plugin's renderer-process entry module. */

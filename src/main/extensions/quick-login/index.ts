@@ -5,10 +5,11 @@ import {
 } from '@acidify/cecilia-core/model/extension';
 import type { QuickLoginCredentials } from '@acidify/cecilia-core/model/login';
 import type { AccountStatus } from '@acidify/cecilia-model';
+import { createMainRpc, type MainRpcClient } from '@acidify/cecilia-plugin-sdk/main';
+import type { QuickLoginRpcContract, QuickLoginStatus } from '@acidify/cecilia-quick-login/contract';
 
 import type { BundledMainExtensionContext, BundledMainExtensionDefinition } from '#main/plugins/extensions/types.ts';
 import { PtloginRelayServer } from './relay.ts';
-import type { QuickLoginStatus } from './schema.ts';
 
 const minRefreshMs = 60_000;
 const maxRefreshMs = 1_800_000;
@@ -31,6 +32,7 @@ function formatError(error: unknown) {
 
 class QuickLoginRuntime {
   private readonly ctx: BundledMainExtensionContext;
+  private readonly rpc: MainRpcClient<QuickLoginRpcContract>;
   private status: QuickLoginStatus;
   private relay: PtloginRelayServer | undefined;
   private cached: CachedCredentials | undefined;
@@ -40,8 +42,9 @@ class QuickLoginRuntime {
   private generation = 0;
   private disposed = false;
 
-  constructor(ctx: BundledMainExtensionContext) {
+  constructor(ctx: BundledMainExtensionContext, rpc: MainRpcClient<QuickLoginRpcContract>) {
     this.ctx = ctx;
+    this.rpc = rpc;
     this.status = ctx.account.isMock
       ? { state: 'mock-unsupported', port: null, uin: null }
       : { state: 'waiting-login', port: null, uin: null };
@@ -222,7 +225,7 @@ class QuickLoginRuntime {
       return;
     }
     this.status = next;
-    this.ctx.rpc.emit('status', this.getStatus());
+    this.rpc.emit('status', this.getStatus());
   }
 
   async dispose(): Promise<void> {
@@ -242,10 +245,13 @@ export const quickLoginMainExtension: BundledMainExtensionDefinition = {
   manifest: findBundledManifest(bundledExtensionIds.quickLogin),
   defaultConfig: bundledExtensionDefaults[bundledExtensionIds.quickLogin],
   activate(ctx) {
-    const runtime = new QuickLoginRuntime(ctx);
+    const rpc = createMainRpc<QuickLoginRpcContract>(ctx);
+    const runtime = new QuickLoginRuntime(ctx, rpc);
     activeRuntime = runtime;
-    ctx.rpc.handle('status', () => runtime.getStatus());
-    ctx.rpc.handle('refresh', () => runtime.refresh());
+    rpc.register({
+      status: () => runtime.getStatus(),
+      refresh: () => runtime.refresh(),
+    });
     ctx.subscriptions.add(() => {
       if (activeRuntime === runtime) activeRuntime = undefined;
       void runtime.dispose();

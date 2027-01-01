@@ -6,6 +6,10 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "exports": {
+    "./contract": {
+      "cecilia-source": "./src/contract.ts",
+      "default": "./src/contract.ts"
+    },
     "./renderer": {
       "cecilia-source": "./src/renderer.tsx",
       "default": "./src/renderer.tsx"

@@ -1,5 +1,11 @@
-import { defineMainPlugin, type ExtensionLogger, type MainExtensionContext } from '@acidify/cecilia-plugin-sdk/main';
+import {
+  createMainRpc,
+  defineMainPlugin,
+  type ExtensionLogger,
+  type MainExtensionContext,
+} from '@acidify/cecilia-plugin-sdk/main';
 
+import type { QmPreviewRpcContract } from './contract.ts';
 import {
   type QmGroupPreview,
   type QmPreviewData,
@@ -529,7 +535,13 @@ export const qmPreviewMainPlugin = defineMainPlugin({
       () => runtime.clearCache(),
       () => [cacheFile],
     );
-    ctx.rpc.handle('preview', (input) => runtime.preview(qmTargetSchema.parse(input)));
+    const rpc = createMainRpc<QmPreviewRpcContract>(ctx);
+    rpc.register({
+      preview: {
+        input: qmTargetSchema,
+        handler: (target) => runtime.preview(target),
+      },
+    });
   },
 });
 

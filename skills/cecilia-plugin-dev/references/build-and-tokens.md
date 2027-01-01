@@ -75,6 +75,7 @@ cecilia-<id>/
 │   ├── check.yml         # PR / main branch check + artifact upload
 │   └── release.yml       # v* tag validation + GitHub Release publish
 ├── src/
+│   ├── contract.ts       # optional (dual-process RPC contract)
 │   ├── renderer.tsx
 │   ├── main.ts           # optional (dual-process only)
 │   └── styles.css

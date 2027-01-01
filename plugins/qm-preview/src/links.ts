@@ -1,6 +1,6 @@
-import type { QmPreviewResult, QmTarget } from './schema';
+import type { QmTarget } from './schema';
 
-export type { QmPreviewResult, QmTarget };
+export type { QmTarget };
 
 export interface ParsedQmLink {
   /** Stable deduplication key for this QQ share link. */
