@@ -60,7 +60,9 @@ export const hostProcedure = publicProcedure.use(({ ctx, next }) => {
   return next();
 });
 
+export const sceneInput = z.enum(['friend', 'group', 'dataline']);
+
 export const peerInput = z.object({
-  scene: z.enum(['friend', 'group', 'dataline']),
+  scene: sceneInput,
   uin: z.number().int().positive(),
 });

@@ -122,6 +122,35 @@ export function createChatContext(id: string, bag: DisposableBag): RendererExten
         options?.signal ? { signal: options.signal } : undefined,
       );
     },
+    countLocalMessages: async (options) => {
+      assertExtensionPermission(id, 'chat:read');
+      return await coreClient.messages.countLocal.query(
+        {
+          ...(options?.peer ? { peer: { scene: options.peer.scene, uin: options.peer.uin } } : {}),
+          ...(options?.scene !== undefined ? { scene: options.scene } : {}),
+          ...(options?.startTime !== undefined ? { startTime: options.startTime } : {}),
+          ...(options?.endTime !== undefined ? { endTime: options.endTime } : {}),
+          ...(options?.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+          ...(options?.includeRecalled !== undefined ? { includeRecalled: options.includeRecalled } : {}),
+          ...(options?.includeNotices !== undefined ? { includeNotices: options.includeNotices } : {}),
+        },
+        options?.signal ? { signal: options.signal } : undefined,
+      );
+    },
+    countLocalMessagesByPeer: async (options) => {
+      assertExtensionPermission(id, 'chat:read');
+      return await coreClient.messages.countLocalByPeer.query(
+        {
+          ...(options?.scene !== undefined ? { scene: options.scene } : {}),
+          ...(options?.startTime !== undefined ? { startTime: options.startTime } : {}),
+          ...(options?.endTime !== undefined ? { endTime: options.endTime } : {}),
+          ...(options?.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+          ...(options?.includeRecalled !== undefined ? { includeRecalled: options.includeRecalled } : {}),
+          ...(options?.includeNotices !== undefined ? { includeNotices: options.includeNotices } : {}),
+        },
+        options?.signal ? { signal: options.signal } : undefined,
+      );
+    },
     listSearchSenders: async (peer, options) => {
       assertExtensionPermission(id, 'chat:read');
       const normalizedPeer = { scene: peer.scene, uin: peer.uin };

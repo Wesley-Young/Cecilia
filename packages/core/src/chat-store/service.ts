@@ -25,6 +25,7 @@ import {
 import { datalineNameOf, type Peer } from '#core/model/peer.ts';
 import type { GroupReactionEvent, ReactionUser } from '#core/model/reaction.ts';
 import type {
+  LocalMessagePeerCount,
   LocalMessageScanPage,
   MessageSearchIndexState,
   MessageSearchPage,
@@ -52,7 +53,13 @@ import { matchesResolvedQuote, QuoteResolver, shouldReplaceReplySegments } from 
 import { ReactionCoordinator } from './reactions.ts';
 import { hasLocalRecord, RecordTransfer } from './records.ts';
 import { type MessageRow, toChatMessage } from './schema.ts';
-import { MessageSearchIndex, type ScanLocalMessagesOptions, type SearchMessagesOptions } from './search.ts';
+import {
+  type CountLocalMessagesByPeerOptions,
+  type CountLocalMessagesOptions,
+  MessageSearchIndex,
+  type ScanLocalMessagesOptions,
+  type SearchMessagesOptions,
+} from './search.ts';
 
 /** The server returns at most this many messages per history request. */
 export const historyPageSize = 30;
@@ -644,6 +651,16 @@ export class ChatStore {
   /** Bulk read-only scan over locally persisted messages without touching the server. */
   scanLocalMessages(options: ScanLocalMessagesOptions): Promise<LocalMessageScanPage> {
     return this.searchIndex.scanLocalMessages(options);
+  }
+
+  /** Counts locally persisted messages matching the given filters without touching the server. */
+  countLocalMessages(options: CountLocalMessagesOptions = {}): Promise<number> {
+    return this.searchIndex.countLocalMessages(options);
+  }
+
+  /** Counts locally persisted messages grouped by conversation peer, ordered by descending count. */
+  countLocalMessagesByPeer(options: CountLocalMessagesByPeerOptions = {}): Promise<LocalMessagePeerCount[]> {
+    return this.searchIndex.countLocalMessagesByPeer(options);
   }
 
   /** Returns earliest/latest message timestamps and active local-day keys for a peer's date-filter calendar. */

@@ -14,7 +14,10 @@ import { datalineNameOf, type Peer, type Scene } from '#core/model/peer.ts';
 import type { MessageReaction } from '#core/model/reaction.ts';
 import {
   defaultLocalMessageScanLimit,
+  type LocalMessageCountOptions,
   type LocalMessageNoticeSummary,
+  type LocalMessagePeerCount,
+  type LocalMessagePeerCountOptions,
   type LocalMessageScanCursor,
   type LocalMessageScanOrder,
   type LocalMessageScanPage,
@@ -445,6 +448,14 @@ export interface ScanLocalMessagesOptions {
   order?: LocalMessageScanOrder;
   cursor?: LocalMessageScanCursor;
   limit?: number;
+  signal?: AbortSignal | undefined;
+}
+
+export interface CountLocalMessagesOptions extends LocalMessageCountOptions {
+  signal?: AbortSignal | undefined;
+}
+
+export interface CountLocalMessagesByPeerOptions extends LocalMessagePeerCountOptions {
   signal?: AbortSignal | undefined;
 }
 
@@ -1511,6 +1522,98 @@ export class MessageSearchIndex {
     }
 
     return { items, nextCursor };
+  }
+
+  /**
+   * Counts locally persisted messages matching the given filters without touching the server or parsing message
+   * segments. Matches `scanLocalMessages` SQL filters (server deleted placeholders are not excluded).
+   */
+  async countLocalMessages(options: CountLocalMessagesOptions = {}): Promise<number> {
+    if (options.peer && options.scene && options.peer.scene !== options.scene) return 0;
+    if (options.startTime !== undefined && options.endTime !== undefined && options.endTime <= options.startTime) {
+      return 0;
+    }
+
+    const includeRecalled = Boolean(options.includeRecalled);
+    const includeNotices = Boolean(options.includeNotices);
+    const senderUins = normalizeSenderUins(options.senderUins);
+
+    const statusFilter = includeRecalled ? sql`status in ('sent', 'recalled')` : sql`status = 'sent'`;
+    const seqFilter = includeNotices ? sql`` : sql`and seq is not null`;
+    const peerFilter = options.peer
+      ? sql`and scene = ${options.peer.scene} and peer_uin = ${options.peer.uin}`
+      : options.scene
+        ? sql`and scene = ${options.scene}`
+        : sql``;
+    const senderFilter =
+      senderUins.length === 1
+        ? sql`and sender_uin = ${senderUins[0]}`
+        : senderUins.length > 1
+          ? sql`and sender_uin in (${sql.join(senderUins)})`
+          : sql``;
+    const startFilter = options.startTime !== undefined ? sql`and time >= ${options.startTime}` : sql``;
+    const endFilter = options.endTime !== undefined ? sql`and time < ${options.endTime}` : sql``;
+
+    const rows = await this.executeReadQuery(
+      sql<{ count: number }>`
+        select count(*) as count
+        from cecilia_messages
+        where ${statusFilter}
+          ${seqFilter}
+          ${peerFilter}
+          ${senderFilter}
+          ${startFilter}
+          ${endFilter}
+      `.compile(this.db),
+      options.signal,
+    );
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  /**
+   * Counts locally persisted messages grouped by `(scene, peer_uin)`, ordered by descending count. Matches
+   * `scanLocalMessages` SQL filters (server deleted placeholders are not excluded).
+   */
+  async countLocalMessagesByPeer(options: CountLocalMessagesByPeerOptions = {}): Promise<LocalMessagePeerCount[]> {
+    if (options.startTime !== undefined && options.endTime !== undefined && options.endTime <= options.startTime) {
+      return [];
+    }
+
+    const includeRecalled = Boolean(options.includeRecalled);
+    const includeNotices = Boolean(options.includeNotices);
+    const senderUins = normalizeSenderUins(options.senderUins);
+
+    const statusFilter = includeRecalled ? sql`status in ('sent', 'recalled')` : sql`status = 'sent'`;
+    const seqFilter = includeNotices ? sql`` : sql`and seq is not null`;
+    const sceneFilter = options.scene ? sql`and scene = ${options.scene}` : sql``;
+    const senderFilter =
+      senderUins.length === 1
+        ? sql`and sender_uin = ${senderUins[0]}`
+        : senderUins.length > 1
+          ? sql`and sender_uin in (${sql.join(senderUins)})`
+          : sql``;
+    const startFilter = options.startTime !== undefined ? sql`and time >= ${options.startTime}` : sql``;
+    const endFilter = options.endTime !== undefined ? sql`and time < ${options.endTime}` : sql``;
+
+    const rows = await this.executeReadQuery(
+      sql<{ scene: Scene; peer_uin: number; count: number }>`
+        select scene, peer_uin, count(*) as count
+        from cecilia_messages
+        where ${statusFilter}
+          ${seqFilter}
+          ${sceneFilter}
+          ${senderFilter}
+          ${startFilter}
+          ${endFilter}
+        group by scene, peer_uin
+        order by count desc, scene asc, peer_uin asc
+      `.compile(this.db),
+      options.signal,
+    );
+    return rows.map((row) => ({
+      peer: { scene: row.scene, uin: row.peer_uin },
+      count: Number(row.count),
+    }));
   }
 
   private async hydrateHits(rows: readonly SearchHitRow[], allowEmptyText: boolean): Promise<MessageSearchHit[]> {

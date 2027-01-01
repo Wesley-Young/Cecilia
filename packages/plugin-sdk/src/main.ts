@@ -20,7 +20,10 @@ import type {
   Group,
   GroupCategoriesState,
   GroupMember,
+  LocalMessageCountOptions,
   LocalMessageNoticeSummary,
+  LocalMessagePeerCount,
+  LocalMessagePeerCountOptions,
   LocalMessageScanCursor,
   LocalMessageScanOptions,
   LocalMessageScanOrder,
@@ -78,7 +81,10 @@ export type {
   ExtensionDomainEventMap,
   ExtensionDomainEventName,
   ExtensionStorage,
+  LocalMessageCountOptions,
   LocalMessageNoticeSummary,
+  LocalMessagePeerCount,
+  LocalMessagePeerCountOptions,
   LocalMessageScanCursor,
   LocalMessageScanOptions,
   LocalMessageScanOrder,
@@ -271,6 +277,18 @@ export interface MainExtensionContext {
      * history fetches (up to 500 rows per page).
      */
     scanLocalMessages(options?: LocalMessageScanOptions & { signal?: AbortSignal }): Promise<LocalMessageScanPage>;
+    /**
+     * Requires `chat:read`. Counts locally persisted messages matching the given filters without triggering server
+     * history fetches (matches `scanLocalMessages` SQL filters; server deleted placeholders are not excluded).
+     */
+    countLocalMessages(options?: LocalMessageCountOptions & { signal?: AbortSignal }): Promise<number>;
+    /**
+     * Requires `chat:read`. Counts locally persisted messages grouped by conversation peer, ordered by descending
+     * count (matches `scanLocalMessages` SQL filters; server deleted placeholders are not excluded).
+     */
+    countLocalMessagesByPeer(
+      options?: LocalMessagePeerCountOptions & { signal?: AbortSignal },
+    ): Promise<LocalMessagePeerCount[]>;
     /** Requires `chat:read`. Lists distinct speakers with locally stored messages in `peer`, most recent first. */
     listSearchSenders(peer: Peer, signal?: AbortSignal): Promise<MessageSearchSender[]>;
     /**

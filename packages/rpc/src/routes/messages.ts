@@ -19,7 +19,7 @@ import {
 } from '@acidify/cecilia-core/model/segment';
 import { z } from 'zod';
 
-import { peerInput, publicProcedure } from '../procedures.ts';
+import { peerInput, publicProcedure, sceneInput } from '../procedures.ts';
 
 /** What the composer sends, in order: text, and the mentions, faces, and images among it. */
 const contentInput = z
@@ -210,6 +210,66 @@ export function messageRoutes(store: ChatStore) {
           ...(input.order !== undefined ? { order: input.order } : {}),
           ...(input.cursor ? { cursor: input.cursor } : {}),
           limit: input.limit,
+          signal,
+        }),
+      ),
+    /** Counts locally persisted messages matching the given filters without triggering server history fetches. */
+    countLocal: publicProcedure
+      .input(
+        z
+          .object({
+            peer: peerInput.optional(),
+            scene: sceneInput.optional(),
+            startTime: z.number().int().optional(),
+            endTime: z.number().int().optional(),
+            senderUins: z.array(z.number().int().positive()).max(maxSearchSenderFilters).optional(),
+            includeRecalled: z.boolean().optional(),
+            includeNotices: z.boolean().optional(),
+          })
+          .refine(
+            (input) => input.startTime === undefined || input.endTime === undefined || input.endTime > input.startTime,
+            '无效的日期范围',
+          )
+          .default({}),
+      )
+      .query(({ input, signal }) =>
+        store.countLocalMessages({
+          ...(input.peer ? { peer: input.peer } : {}),
+          ...(input.scene !== undefined ? { scene: input.scene } : {}),
+          ...(input.startTime !== undefined ? { startTime: input.startTime } : {}),
+          ...(input.endTime !== undefined ? { endTime: input.endTime } : {}),
+          ...(input.senderUins && input.senderUins.length > 0 ? { senderUins: input.senderUins } : {}),
+          ...(input.includeRecalled !== undefined ? { includeRecalled: input.includeRecalled } : {}),
+          ...(input.includeNotices !== undefined ? { includeNotices: input.includeNotices } : {}),
+          signal,
+        }),
+      ),
+    /** Counts locally persisted messages grouped by conversation peer, ordered by descending count. */
+    countLocalByPeer: publicProcedure
+      .input(
+        z
+          .object({
+            scene: sceneInput.optional(),
+            startTime: z.number().int().optional(),
+            endTime: z.number().int().optional(),
+            senderUins: z.array(z.number().int().positive()).max(maxSearchSenderFilters).optional(),
+            includeRecalled: z.boolean().optional(),
+            includeNotices: z.boolean().optional(),
+          })
+          .refine(
+            (input) => input.startTime === undefined || input.endTime === undefined || input.endTime > input.startTime,
+            '无效的日期范围',
+          )
+          .default({}),
+      )
+      .query(({ input, signal }) =>
+        store.countLocalMessagesByPeer({
+          ...(input.scene !== undefined ? { scene: input.scene } : {}),
+          ...(input.startTime !== undefined ? { startTime: input.startTime } : {}),
+          ...(input.endTime !== undefined ? { endTime: input.endTime } : {}),
+          ...(input.senderUins && input.senderUins.length > 0 ? { senderUins: input.senderUins } : {}),
+          ...(input.includeRecalled !== undefined ? { includeRecalled: input.includeRecalled } : {}),
+          ...(input.includeNotices !== undefined ? { includeNotices: input.includeNotices } : {}),
           signal,
         }),
       ),

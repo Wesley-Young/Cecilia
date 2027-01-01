@@ -591,6 +591,43 @@ export interface LocalMessageScanOptions {
   limit?: number;
 }
 
+/** Options for counting locally persisted messages without triggering server history fetches. */
+export interface LocalMessageCountOptions {
+  peer?: Peer;
+  /** Restrict count to one conversation scene (`friend`, `group`, or `dataline`). */
+  scene?: Scene;
+  /** Inclusive Unix timestamp in seconds. */
+  startTime?: number;
+  /** Exclusive Unix timestamp in seconds. */
+  endTime?: number;
+  senderUins?: readonly number[];
+  /** Include recalled messages (`status === 'recalled'`). Defaults to `false`. */
+  includeRecalled?: boolean;
+  /** Include locally stored grey-tip notices (`seq === null`, `status === 'sent'`). Defaults to `false`. */
+  includeNotices?: boolean;
+}
+
+/** Options for counting locally persisted messages grouped by conversation peer. */
+export interface LocalMessagePeerCountOptions {
+  /** Restrict grouped counts to one conversation scene (`friend`, `group`, or `dataline`). */
+  scene?: Scene;
+  /** Inclusive Unix timestamp in seconds. */
+  startTime?: number;
+  /** Exclusive Unix timestamp in seconds. */
+  endTime?: number;
+  senderUins?: readonly number[];
+  /** Include recalled messages (`status === 'recalled'`). Defaults to `false`. */
+  includeRecalled?: boolean;
+  /** Include locally stored grey-tip notices (`seq === null`, `status === 'sent'`). Defaults to `false`. */
+  includeNotices?: boolean;
+}
+
+/** One peer's locally persisted message count returned by `ctx.chat.countLocalMessagesByPeer`. */
+export interface LocalMessagePeerCount {
+  peer: Peer;
+  count: number;
+}
+
 /** Media segment kinds whose temporary download URL can be resolved via `ctx.media.resolveUrl`. */
 export type ResolvableMediaSegment = Extract<Segment, { type: 'image' | 'video' | 'record' | 'file' }>;
 

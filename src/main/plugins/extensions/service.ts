@@ -81,6 +81,7 @@ import {
   type ExtensionDomainEventMap,
   type ExtensionDomainEventName,
   type ExtensionMenuItemInput,
+  type LocalMessagePeerCount,
   type LocalMessageScanPage,
   type MainExtensionContext,
   type MainExtensionRpcHandler,
@@ -2239,6 +2240,37 @@ export class ExtensionHostService {
               ...(options?.order !== undefined ? { order: options.order } : {}),
               ...(options?.cursor != null ? { cursor: options.cursor } : {}),
               ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+            },
+            options?.signal,
+          );
+        },
+        countLocalMessages: async (options) => {
+          assertPermission(manifest, 'chat:read');
+          return await this.accounts.queryCore<number>(
+            'messages.countLocal',
+            {
+              ...(options?.peer ? { peer: { scene: options.peer.scene, uin: options.peer.uin } } : {}),
+              ...(options?.scene !== undefined ? { scene: options.scene } : {}),
+              ...(options?.startTime !== undefined ? { startTime: options.startTime } : {}),
+              ...(options?.endTime !== undefined ? { endTime: options.endTime } : {}),
+              ...(options?.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+              ...(options?.includeRecalled !== undefined ? { includeRecalled: options.includeRecalled } : {}),
+              ...(options?.includeNotices !== undefined ? { includeNotices: options.includeNotices } : {}),
+            },
+            options?.signal,
+          );
+        },
+        countLocalMessagesByPeer: async (options) => {
+          assertPermission(manifest, 'chat:read');
+          return await this.accounts.queryCore<LocalMessagePeerCount[]>(
+            'messages.countLocalByPeer',
+            {
+              ...(options?.scene !== undefined ? { scene: options.scene } : {}),
+              ...(options?.startTime !== undefined ? { startTime: options.startTime } : {}),
+              ...(options?.endTime !== undefined ? { endTime: options.endTime } : {}),
+              ...(options?.senderUins && options.senderUins.length > 0 ? { senderUins: [...options.senderUins] } : {}),
+              ...(options?.includeRecalled !== undefined ? { includeRecalled: options.includeRecalled } : {}),
+              ...(options?.includeNotices !== undefined ? { includeNotices: options.includeNotices } : {}),
             },
             options?.signal,
           );

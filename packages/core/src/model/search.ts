@@ -1,6 +1,9 @@
 import {
   defaultLocalMessageScanLimit,
+  type LocalMessageCountOptions,
   type LocalMessageNoticeSummary,
+  type LocalMessagePeerCount,
+  type LocalMessagePeerCountOptions,
   type LocalMessageScanCursor,
   type LocalMessageScanOptions,
   type LocalMessageScanOrder,
@@ -22,7 +25,10 @@ import { foldTraditionalChinese } from './cjk-fold.ts';
 
 export {
   defaultLocalMessageScanLimit,
+  type LocalMessageCountOptions,
   type LocalMessageNoticeSummary,
+  type LocalMessagePeerCount,
+  type LocalMessagePeerCountOptions,
   type LocalMessageScanCursor,
   type LocalMessageScanOptions,
   type LocalMessageScanOrder,
