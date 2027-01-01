@@ -51,7 +51,7 @@ import type {
   DownloadUpdate,
   LocalDownloadRequest,
 } from '#main/plugins/downloads/service.ts';
-import type { AvatarSize, CachedAvatar } from '#main/plugins/media/avatars.ts';
+import type { AvatarCacheUpdate, AvatarSize, CachedAvatar } from '#main/plugins/media/avatars.ts';
 import type { CopiedImageMeta } from '#main/plugins/media/clipboard-cache.ts';
 import type { FaceAdvRequest, FaceBaseRequest } from '#main/plugins/media/faces.ts';
 import type {
@@ -888,6 +888,8 @@ async function openMicrophoneSettings() {
 
 export interface MediaCacheSession {
   getAvatar(peer: Peer, size: AvatarSize): Promise<CachedAvatar | undefined>;
+  /** Emits when a cached peer avatar finishes refreshing with changed bytes, or `null` when the service disposes. */
+  onAvatarUpdate(listener: (update: AvatarCacheUpdate | null) => void): () => void;
   getFaceBase(request: FaceBaseRequest): Promise<FaceBaseAsset>;
   getFaceAdv(request: FaceAdvRequest): Promise<FaceAdvAsset>;
   getCustomFace(accountId: string, url: string): Promise<CustomFaceAsset>;
@@ -1412,6 +1414,9 @@ export function createShellRouter(
           }),
         )
         .mutation(({ input, signal }) => media.cacheImage(input.accountId, input.fileId, input.url, signal)),
+      avatarUpdates: t.procedure.subscription(({ signal }) =>
+        listenEvents<AvatarCacheUpdate>((listener) => media.onAvatarUpdate(listener), signal),
+      ),
       imageProgress: t.procedure.subscription(({ signal }) =>
         listenEvents<ImageCacheProgressUpdate>((listener) => media.onImageProgress(listener), signal),
       ),

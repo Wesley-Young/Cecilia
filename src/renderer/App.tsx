@@ -18,6 +18,7 @@ import TelemetryConsentDialog from '@/components/TelemetryConsentDialog';
 import { UpdateDialog, VersionButton } from '@/components/UpdateCard';
 import { VideoViewerProvider } from '@/components/VideoViewer';
 import WindowControls from '@/components/WindowControls';
+import { applyAvatarUpdate } from '@/lib/avatar';
 import { applyDownloadUpdate, applyUpdate, resetAccountCache } from '@/lib/cache';
 import { setExtensionAccountSnapshot } from '@/lib/extensions/domain-events';
 import { syncExtensionsState } from '@/lib/extensions/host';
@@ -64,6 +65,7 @@ export default function App() {
     }),
   );
   useSubscription(shell.downloads.updates.subscriptionOptions(undefined, { onData: applyDownloadUpdate }));
+  useSubscription(shell.media.avatarUpdates.subscriptionOptions(undefined, { onData: applyAvatarUpdate }));
   useSubscription(shell.media.imageProgress.subscriptionOptions(undefined, { onData: applyImageCacheProgress }));
   useSubscription(
     shell.updater.stateUpdates.subscriptionOptions(undefined, {

@@ -5,7 +5,13 @@ import { type Logger, serviceToken } from '@fraqjs/kernel';
 import type { AccountBackend } from '#main/plugins/accounts/service.ts';
 import type { CacheLimitPrefs, ShellPrefsStore } from '#main/plugins/prefs/service.ts';
 import type { WindowService } from '#main/plugins/window/service.ts';
-import { AvatarCache, type AvatarResponse, type AvatarSize, type CachedAvatar } from './avatars.ts';
+import {
+  AvatarCache,
+  type AvatarCacheUpdate,
+  type AvatarResponse,
+  type AvatarSize,
+  type CachedAvatar,
+} from './avatars.ts';
 import { ClipboardImageCache, type CopiedImageMeta } from './clipboard-cache.ts';
 import { CustomFaceAssetCache } from './custom-faces.ts';
 import { type FaceAdvRequest, FaceAssetCache, type FaceBaseRequest } from './faces.ts';
@@ -127,8 +133,12 @@ export class MediaCacheService {
     return this.avatars.resolve(peer, size, ifNoneMatch);
   }
 
-  getAvatar(peer: Peer, size: AvatarSize): Promise<CachedAvatar | undefined> {
-    return this.avatars.get(peer, size);
+  getAvatar(peer: Peer, size: AvatarSize, options?: { awaitRefresh?: boolean }): Promise<CachedAvatar | undefined> {
+    return this.avatars.get(peer, size, options);
+  }
+
+  onAvatarUpdate(listener: (update: AvatarCacheUpdate | null) => void): () => void {
+    return this.avatars.onUpdate(listener);
   }
 
   getFaceBase(request: FaceBaseRequest) {

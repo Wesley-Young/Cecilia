@@ -1,10 +1,10 @@
 import { type DatalineDevice, datalineDeviceOf, type Peer } from '@acidify/cecilia-core/model/peer';
 import { Avatar } from '@heroui/react';
 import { Laptop, Monitor, Smartphone, Tablet } from 'lucide-react';
-import { createContext, memo, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react';
+import { createContext, memo, type ReactNode, useCallback, useContext, useSyncExternalStore } from 'react';
 
 import { useImageViewer } from '@/components/ImageViewer';
-import { getAvatarCacheVersion, invalidateAvatarCache, subscribeAvatarCache } from '@/lib/avatar';
+import { getPeerAvatarVersion, invalidateAvatarCache, subscribePeerAvatar } from '@/lib/avatar';
 import { avatarUrl, initial } from '@/lib/format';
 import { mockAvatarUrl } from '@/lib/mock-avatar';
 
@@ -12,19 +12,13 @@ export { invalidateAvatarCache };
 
 type AvatarMode = 'pending' | 'mock' | 'remote';
 
-interface AvatarContextValue {
-  mode: AvatarMode;
-  version: number;
-}
-
-const AvatarModeContext = createContext<AvatarContextValue>({ mode: 'pending', version: 0 });
+const noop = () => {};
+const AvatarModeContext = createContext<AvatarMode>('pending');
 
 /** Shares whether the app runs against the mock client so individual avatars do not each subscribe to `useQuery`. */
 export function PeerAvatarModeProvider({ mock, children }: { mock: boolean | undefined; children: ReactNode }) {
   const mode: AvatarMode = mock === undefined ? 'pending' : mock ? 'mock' : 'remote';
-  const version = useSyncExternalStore(subscribeAvatarCache, getAvatarCacheVersion);
-  const value = useMemo(() => ({ mode, version }), [mode, version]);
-  return <AvatarModeContext value={value}>{children}</AvatarModeContext>;
+  return <AvatarModeContext value={mode}>{children}</AvatarModeContext>;
 }
 
 interface PeerAvatarProps {
@@ -65,11 +59,21 @@ const PeerAvatar = memo(
     className = '',
   }: PeerAvatarProps) {
     // The mock's made-up uins belong to real accounts, whose avatars it should not show.
-    const { mode, version } = useContext(AvatarModeContext);
+    const mode = useContext(AvatarModeContext);
     const openViewer = useImageViewer();
-    const isDataline = peer.scene === 'dataline';
+    const { scene, uin } = peer;
+    const isDataline = scene === 'dataline';
     const isMock = mode === 'mock';
     const remote = mode === 'remote';
+    const subscribe = useCallback(
+      (listener: () => void) => (remote && !isDataline ? subscribePeerAvatar({ scene, uin }, 100, listener) : noop),
+      [remote, isDataline, scene, uin],
+    );
+    const getSnapshot = useCallback(
+      () => (remote && !isDataline ? getPeerAvatarVersion({ scene, uin }, 100) : 0),
+      [remote, isDataline, scene, uin],
+    );
+    const version = useSyncExternalStore(subscribe, getSnapshot);
     const canPreview = previewable && remote && !isDataline && openViewer !== undefined;
     const src = isDataline
       ? undefined
@@ -111,7 +115,7 @@ const PeerAvatar = memo(
           event.stopPropagation();
           openViewer({
             id: `avatar:${peer.scene}:${peer.uin}`,
-            segment: { type: 'url', url: avatarUrl(peer, 640, version), summary: label },
+            segment: { type: 'url', url: avatarUrl(peer, 640, getPeerAvatarVersion(peer, 640)), summary: label },
           });
         }}
         className={`app-no-drag flex shrink-0 cursor-zoom-in rounded-full outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-focus ${className}`}

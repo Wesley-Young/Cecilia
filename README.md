@@ -29,7 +29,7 @@ Cecilia 由两部分组成：
 
 ## 使用
 
-从 [Releases](https://github.com/Wesley-Young/Cecilia/releases) 下载对应平台的安装包（支持 macOS Apple Silicon 与 Windows x64）。应用内置自动更新，未登录时也可点击登录页底部的版本号手动检查更新。
+从 [Releases](https://github.com/Wesley-Young/Cecilia/releases) 下载对应平台的安装包（支持 macOS arm64 / Windows x64 / Linux x64）。应用内置自动更新，未登录时也可点击登录页底部的版本号手动检查更新。
 
 ### 配置账号
 

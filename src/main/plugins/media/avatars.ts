@@ -15,7 +15,14 @@ export interface CachedAvatar {
   etag: string;
 }
 
-export type AvatarResponse = ({ status: 'ok' } & CachedAvatar) | { status: 'not-modified'; etag: string };
+export interface AvatarCacheUpdate {
+  peer: Peer;
+  size: AvatarSize;
+}
+
+export type AvatarResponse =
+  | ({ status: 'ok'; maxAgeSeconds: number } & CachedAvatar)
+  | { status: 'not-modified'; etag: string; maxAgeSeconds: number };
 
 interface AvatarEntry {
   path: string;
@@ -24,8 +31,9 @@ interface AvatarEntry {
   mtimeMs: number;
 }
 
-/** Cached avatars stay fresh for 1 hour before re-fetching from QQ's CDN. */
+/** Cached avatars stay fresh for 1 hour before revalidating in the background from QQ's CDN. */
 export const avatarCacheTtlMs = 60 * 60 * 1_000;
+const fullTtlSeconds = Math.floor(avatarCacheTtlMs / 1_000);
 /** Hard network timeout for downloading a peer avatar from QQ's CDN. */
 const fetchTimeoutMs = 10_000;
 /** Wait before retrying a failed avatar fetch for the same peer and size. */
@@ -78,6 +86,12 @@ function matchesEtag(ifNoneMatch: string | undefined, etag: string) {
   });
 }
 
+function remainingTtlSeconds(mtimeMs: number, now: number) {
+  const ageMs = now - mtimeMs;
+  if (ageMs >= avatarCacheTtlMs) return 0;
+  return Math.floor((avatarCacheTtlMs - Math.max(0, ageMs)) / 1_000);
+}
+
 async function fileExists(path: string) {
   try {
     await access(path);
@@ -90,7 +104,8 @@ async function fileExists(path: string) {
 /**
  * Local disk cache for peer avatars (`100`px thumbnails and `640`px previews) owned by the main process.
  * Downloads directly from QQ's avatar CDN without going through `NetworkService`'s proxy session, enforces a
- * 1-hour TTL, and keeps `100`px and `640`px entries in sync when one refreshes.
+ * 1-hour stale-while-revalidate TTL, emits updates when a refreshed avatar changes, and keeps `100`px and `640`px
+ * entries in sync.
  */
 export class AvatarCache {
   private readonly cacheDir: string;
@@ -100,6 +115,7 @@ export class AvatarCache {
   private readonly memory = new Map<string, AvatarEntry>();
   private readonly inFlight = new Map<string, Promise<CachedAvatar | undefined>>();
   private readonly failedAt = new Map<string, number>();
+  private readonly updateListeners = new Set<(update: AvatarCacheUpdate | null) => void>();
   private readonly downloadWaiters: Array<() => void> = [];
   private activeDownloads = 0;
   private clearGeneration = 0;
@@ -112,11 +128,24 @@ export class AvatarCache {
     this.logger = logger;
   }
 
+  /** Subscribes to avatar updates emitted when a background refresh replaces a cached avatar with new bytes. */
+  onUpdate(listener: (update: AvatarCacheUpdate | null) => void): () => void {
+    this.updateListeners.add(listener);
+    return () => {
+      this.updateListeners.delete(listener);
+    };
+  }
+
   /**
-   * Resolves a peer avatar for HTTP serving, honoring `If-None-Match` (`304`) and refreshing entries older than
-   * 1 hour from CDN (falling back to stale cached bytes when offline or unreachable).
+   * Resolves a peer avatar for HTTP serving, honoring `If-None-Match` (`304`). Entries older than 1 hour are
+   * returned immediately while refreshing from CDN in the background (unless `awaitRefresh` is requested).
    */
-  async resolve(peer: Peer, size: AvatarSize, ifNoneMatch?: string): Promise<AvatarResponse | undefined> {
+  async resolve(
+    peer: Peer,
+    size: AvatarSize,
+    ifNoneMatch?: string,
+    options?: { awaitRefresh?: boolean },
+  ): Promise<AvatarResponse | undefined> {
     if (this.mock || this.controller.signal.aborted || peer.scene === 'dataline') return undefined;
     if (!Number.isSafeInteger(peer.uin) || peer.uin <= 0) return undefined;
 
@@ -124,37 +153,43 @@ export class AvatarCache {
     const path = join(this.cacheDir, key);
     const now = Date.now();
     const gen = this.clearGeneration;
+    const awaitRefresh = options?.awaitRefresh ?? false;
 
     let staleEntry: AvatarEntry | undefined;
     let staleData: Uint8Array | undefined;
 
     const cached = this.memory.get(key);
     if (cached) {
-      if (now - cached.mtimeMs < avatarCacheTtlMs) {
-        if (matchesEtag(ifNoneMatch, cached.etag)) {
-          if (await fileExists(cached.path)) {
-            return { status: 'not-modified', etag: cached.etag };
-          }
-          this.memory.delete(key);
-        } else {
-          const data = await this.readBytes(cached.path);
-          if (data) {
-            return { status: 'ok', data, contentType: cached.contentType, etag: cached.etag };
-          }
-          this.memory.delete(key);
-        }
-      } else {
+      const remaining = remainingTtlSeconds(cached.mtimeMs, now);
+      if (remaining > 0) {
+        const response = await this.respondFromEntry(key, cached, ifNoneMatch, remaining);
+        if (response) return response;
+      } else if (awaitRefresh) {
         staleEntry = cached;
+      } else {
+        const response = await this.respondFromEntry(key, cached, ifNoneMatch, 0);
+        if (gen !== this.clearGeneration) return undefined;
+        if (response) {
+          this.revalidateInBackground(key, peer, size, path, cached, now);
+          return response;
+        }
       }
     } else {
       const disk = await this.readDiskEntry(path);
+      if (gen !== this.clearGeneration) return undefined;
       if (disk) {
         this.memory.set(key, disk.entry);
-        if (now - disk.entry.mtimeMs < avatarCacheTtlMs) {
-          return this.respondFrom(disk.data, disk.entry.contentType, disk.entry.etag, ifNoneMatch);
+        const remaining = remainingTtlSeconds(disk.entry.mtimeMs, now);
+        if (remaining > 0) {
+          return this.respondFrom(disk.data, disk.entry.contentType, disk.entry.etag, ifNoneMatch, remaining);
         }
-        staleEntry = disk.entry;
-        staleData = disk.data;
+        if (awaitRefresh) {
+          staleEntry = disk.entry;
+          staleData = disk.data;
+        } else {
+          this.revalidateInBackground(key, peer, size, path, disk.entry, now);
+          return this.respondFrom(disk.data, disk.entry.contentType, disk.entry.etag, ifNoneMatch, 0);
+        }
       }
     }
 
@@ -165,15 +200,15 @@ export class AvatarCache {
 
     const fresh = await this.kickDownload(key, peer, size, path, staleEntry);
     if (fresh) {
-      return this.respondFrom(fresh.data, fresh.contentType, fresh.etag, ifNoneMatch);
+      return this.respondFrom(fresh.data, fresh.contentType, fresh.etag, ifNoneMatch, fullTtlSeconds);
     }
     if (gen !== this.clearGeneration) return undefined;
     return this.fallbackResponse(staleEntry, staleData, ifNoneMatch);
   }
 
   /** Returns cached or freshly downloaded raw avatar bytes and metadata, or `undefined` when unavailable. */
-  async get(peer: Peer, size: AvatarSize): Promise<CachedAvatar | undefined> {
-    const result = await this.resolve(peer, size);
+  async get(peer: Peer, size: AvatarSize, options?: { awaitRefresh?: boolean }): Promise<CachedAvatar | undefined> {
+    const result = await this.resolve(peer, size, undefined, options);
     return result?.status === 'ok' ? result : undefined;
   }
 
@@ -205,13 +240,59 @@ export class AvatarCache {
     this.memory.clear();
     this.inFlight.clear();
     this.failedAt.clear();
+    for (const listener of this.updateListeners) listener(null);
+    this.updateListeners.clear();
   }
 
-  private respondFrom(data: Uint8Array, contentType: string, etag: string, ifNoneMatch?: string): AvatarResponse {
+  private emitUpdate(update: AvatarCacheUpdate) {
+    for (const listener of this.updateListeners) listener(update);
+  }
+
+  private revalidateInBackground(
+    key: string,
+    peer: Peer,
+    size: AvatarSize,
+    path: string,
+    entry: AvatarEntry,
+    now: number,
+  ) {
+    const lastFailed = this.failedAt.get(key);
+    if (lastFailed !== undefined && now - lastFailed < failureCooldownMs) return;
+    void this.kickDownload(key, peer, size, path, entry);
+  }
+
+  private respondFrom(
+    data: Uint8Array,
+    contentType: string,
+    etag: string,
+    ifNoneMatch: string | undefined,
+    maxAgeSeconds: number,
+  ): AvatarResponse {
     if (matchesEtag(ifNoneMatch, etag)) {
-      return { status: 'not-modified', etag };
+      return { status: 'not-modified', etag, maxAgeSeconds };
     }
-    return { status: 'ok', data, contentType, etag };
+    return { status: 'ok', data, contentType, etag, maxAgeSeconds };
+  }
+
+  private async respondFromEntry(
+    key: string,
+    entry: AvatarEntry,
+    ifNoneMatch: string | undefined,
+    maxAgeSeconds: number,
+  ): Promise<AvatarResponse | undefined> {
+    if (matchesEtag(ifNoneMatch, entry.etag)) {
+      if (await fileExists(entry.path)) {
+        return { status: 'not-modified', etag: entry.etag, maxAgeSeconds };
+      }
+      if (this.memory.get(key) === entry) this.memory.delete(key);
+      return undefined;
+    }
+    const data = await this.readBytes(entry.path);
+    if (data) {
+      return { status: 'ok', data, contentType: entry.contentType, etag: entry.etag, maxAgeSeconds };
+    }
+    if (this.memory.get(key) === entry) this.memory.delete(key);
+    return undefined;
   }
 
   private async fallbackResponse(
@@ -221,11 +302,11 @@ export class AvatarCache {
   ): Promise<AvatarResponse | undefined> {
     if (!staleEntry) return undefined;
     if (matchesEtag(ifNoneMatch, staleEntry.etag) && (staleData || (await fileExists(staleEntry.path)))) {
-      return { status: 'not-modified', etag: staleEntry.etag };
+      return { status: 'not-modified', etag: staleEntry.etag, maxAgeSeconds: 0 };
     }
     const data = staleData ?? (await this.readBytes(staleEntry.path));
     if (!data) return undefined;
-    return { status: 'ok', data, contentType: staleEntry.contentType, etag: staleEntry.etag };
+    return { status: 'ok', data, contentType: staleEntry.contentType, etag: staleEntry.etag, maxAgeSeconds: 0 };
   }
 
   private async readBytes(path: string): Promise<Uint8Array | undefined> {
@@ -351,6 +432,7 @@ export class AvatarCache {
       const contentType = imageMimeTypes[format];
       const now = Date.now();
       const unchanged = prevEntry !== undefined && prevEntry.etag === etag && (await fileExists(finalPath));
+      if (this.controller.signal.aborted || gen !== this.clearGeneration) return undefined;
 
       if (unchanged) {
         this.failedAt.delete(key);
@@ -360,6 +442,7 @@ export class AvatarCache {
         return { data: raw, contentType, etag };
       }
 
+      const changed = prevEntry !== undefined && prevEntry.etag !== etag;
       const tmpPath = join(this.cacheDir, `.tmp-${key}-${randomBytes(4).toString('hex')}`);
       try {
         await mkdir(this.cacheDir, { recursive: true });
@@ -372,7 +455,10 @@ export class AvatarCache {
         this.failedAt.delete(key);
         this.memory.set(key, { path: finalPath, contentType, etag, mtimeMs: now });
         this.schedulePrune();
-        this.syncSiblingSize(peer, size, prevEntry === undefined || prevEntry.etag !== etag, now);
+        this.syncSiblingSize(peer, size, prevEntry === undefined || changed, now, gen);
+        if (changed) {
+          this.emitUpdate({ peer: { scene: peer.scene, uin: peer.uin }, size });
+        }
         return { data: raw, contentType, etag };
       } catch (error) {
         await rm(tmpPath, { force: true }).catch(() => undefined);
@@ -388,7 +474,7 @@ export class AvatarCache {
    * Keeps the `100`px thumbnail and `640`px preview consistent when one updates: a fresh `640`px fetch refreshes an
    * older `100`px entry in the background, while a fresh `100`px fetch marks an older `640`px entry stale.
    */
-  private syncSiblingSize(peer: Peer, downloadedSize: AvatarSize, updated: boolean, now: number) {
+  private syncSiblingSize(peer: Peer, downloadedSize: AvatarSize, updated: boolean, now: number, gen: number) {
     if (!updated) return;
     const siblingSize = downloadedSize === 640 ? 100 : 640;
     const siblingKey = avatarKey(peer, siblingSize);
@@ -408,16 +494,18 @@ export class AvatarCache {
     }
 
     if (siblingSize === 100) {
-      void stat(siblingPath)
-        .then((stats) => {
-          if (stats.isFile() && now - stats.mtimeMs > siblingSyncGraceMs) {
-            void this.kickDownload(siblingKey, peer, 100, siblingPath, undefined);
+      void this.readDiskEntry(siblingPath)
+        .then((disk) => {
+          if (this.controller.signal.aborted || gen !== this.clearGeneration) return;
+          if (disk && now - disk.entry.mtimeMs > siblingSyncGraceMs) {
+            void this.kickDownload(siblingKey, peer, 100, siblingPath, disk.entry);
           }
         })
         .catch(() => undefined);
     } else {
       void stat(siblingPath)
         .then((stats) => {
+          if (this.controller.signal.aborted || gen !== this.clearGeneration) return;
           if (stats.isFile() && now - stats.mtimeMs > siblingSyncGraceMs) {
             const epoch = new Date(0);
             void utimes(siblingPath, epoch, epoch).catch(() => undefined);

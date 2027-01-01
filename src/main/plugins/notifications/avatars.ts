@@ -143,7 +143,7 @@ export class NotificationAvatarCache {
   private async download(key: string, peer: Peer, finalPath: string) {
     if (this.controller.signal.aborted) return undefined;
     const gen = this.clearGeneration;
-    const avatar = await this.media.getAvatar(peer, 100);
+    const avatar = await this.media.getAvatar(peer, 100, { awaitRefresh: true });
     if (!avatar) {
       if (!this.controller.signal.aborted) this.failedAt.set(key, Date.now());
       return undefined;

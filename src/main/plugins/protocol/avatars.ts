@@ -17,9 +17,14 @@ export function parseAvatarPath(pathname: string): { peer: Peer; size: AvatarSiz
   return { peer: { scene, uin }, size };
 }
 
+function cacheControl(maxAgeSeconds: number) {
+  return maxAgeSeconds > 0 ? `private, max-age=${maxAgeSeconds}` : 'no-cache';
+}
+
 /**
- * Serves locally cached peer avatars under `/avatars/<scene>/<uin>/<100|640>` using `Cache-Control: no-cache` and
- * content-hashed `ETag`s so Chromium revalidates locally while the main process enforces the 1-hour CDN TTL.
+ * Serves locally cached peer avatars under `/avatars/<scene>/<uin>/<100|640>` with remaining-TTL `Cache-Control` for
+ * fresh entries and `no-cache` for stale entries so Chromium revalidates once the 1-hour TTL expires while the main
+ * process serves stale bytes immediately and refreshes from CDN in the background.
  */
 export function createAvatarHandler(
   resolveAvatar: (peer: Peer, size: AvatarSize, ifNoneMatch?: string) => Promise<AvatarResponse | undefined>,
@@ -32,12 +37,13 @@ export function createAvatarHandler(
 
     const result = await resolveAvatar(target.peer, target.size, request.headers.get('if-none-match') ?? undefined);
     if (!result) return notFound();
+    const control = cacheControl(result.maxAgeSeconds);
     if (result.status === 'not-modified') {
       return new Response(null, {
         status: 304,
         headers: {
           etag: result.etag,
-          'cache-control': 'no-cache',
+          'cache-control': control,
         },
       });
     }
@@ -46,7 +52,7 @@ export function createAvatarHandler(
       headers: {
         'content-type': result.contentType,
         etag: result.etag,
-        'cache-control': 'no-cache',
+        'cache-control': control,
         'x-content-type-options': 'nosniff',
       },
     });
