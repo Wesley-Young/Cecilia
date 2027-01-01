@@ -2,6 +2,26 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.30.0] - 2027-01-01
+
+### Features
+
+- Add local message count and per-peer count plugin APIs ([f654b3d](https://github.com/Wesley-Young/Cecilia/commit/f654b3d70a3fa0f65a8ac5244c011dc8e3abfd0c))
+- Add transition to component selections ([7f50056](https://github.com/Wesley-Young/Cecilia/commit/7f50056d77cb2e2c2c24c1e2d392251f582e58f3))
+- Add voice codec and record read contracts to Plugin SDK ([f23619a](https://github.com/Wesley-Young/Cecilia/commit/f23619a9dfec3eb5c8523e447bfe48248c2b6755))
+- Support sending voice from microphone ([44e0572](https://github.com/Wesley-Young/Cecilia/commit/44e0572bd00be3d0ab957a052ceb595949bbe3b5))
+- Allow unversioned plugin zip output and match it in GitHub updater ([3d6fafd](https://github.com/Wesley-Young/Cecilia/commit/3d6fafd9c4b4b64f66a2dd05c88499ab4ac577d2))
+
+### Bug Fixes
+
+- Fix Qzone video duration and play Qzone and group album videos in VideoViewer ([5cba478](https://github.com/Wesley-Young/Cecilia/commit/5cba478de3acf2d06a11c626a5ba427d7a73fd0e))
+
+### Other Changes
+
+- Split renderer extension host into state, context, and lifecycle modules ([90954a5](https://github.com/Wesley-Young/Cecilia/commit/90954a52379490ed715cd84320f6a09d6f4d1a77))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.29.4...v0.30.0
+
 ## [v0.29.4] - 2026-12-31
 
 ### Features
