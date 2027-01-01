@@ -2,6 +2,28 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.30.1] - 2027-01-01
+
+### Features
+
+- Add macOS font style option (Cecilia / native) and semantic font-item weight ([8d422a3](https://github.com/Wesley-Young/Cecilia/commit/8d422a3f68582c33eac8b1f81288168a8e407dd5))
+
+### Performance
+
+- Optimize Cecilia cold startup ([4604541](https://github.com/Wesley-Young/Cecilia/commit/46045411656d70e607cdc9dfee49c3f04010e311))
+
+### Improvements & Refactors
+
+- Clean redundant type declarations, marks and exports ([c6f66e5](https://github.com/Wesley-Young/Cecilia/commit/c6f66e5c699dae685f43ee60ffe0372fea8d2452))
+
+### Other Changes
+
+- Fallback to friend remark (configurable) when group member card is unset ([76d4481](https://github.com/Wesley-Young/Cecilia/commit/76d44813532ce36235fdfbee850240d68be7b2b3))
+- Adjust bundled plugin category ([ef7f15a](https://github.com/Wesley-Young/Cecilia/commit/ef7f15aa8ead8938bbcc7aa80e637721f6bc948b))
+- Rewrite most raw `sql` calls into Kysely DSL ([f4b48ae](https://github.com/Wesley-Young/Cecilia/commit/f4b48ae201c3c4690cd875cf712781d59fceb66d))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.30.0...v0.30.1
+
 ## [v0.30.0] - 2027-01-01
 
 ### Features
