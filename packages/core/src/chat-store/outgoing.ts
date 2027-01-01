@@ -1,5 +1,5 @@
 import type { KyselyService } from '@fraqjs/plugin-kysely';
-import type { Updateable } from 'kysely';
+import { sql, type Updateable } from 'kysely';
 
 import type { ChatClient, SendResult } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
@@ -635,8 +635,8 @@ export class OutgoingCoordinator {
     await this.db
       .updateTable('cecilia_messages')
       .set({ status: 'failed' })
-      .where('status', '=', 'sending')
-      .where('seq', 'is', null)
+      // Literal predicate matches the `cecilia_messages_sending` partial index unconditionally.
+      .where(sql<boolean>`status = 'sending' and seq is null`)
       .execute();
   }
 

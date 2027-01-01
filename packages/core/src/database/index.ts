@@ -15,5 +15,8 @@ export const DatabasePlugin = definePlugin({
     await sql`PRAGMA journal_mode = WAL`.execute(ctx.kysely.db);
     await sql`PRAGMA synchronous = NORMAL`.execute(ctx.kysely.db);
     await sql`PRAGMA foreign_keys = ON`.execute(ctx.kysely.db);
+    await sql`PRAGMA busy_timeout = 5000`.execute(ctx.kysely.db);
+    await sql`PRAGMA temp_store = MEMORY`.execute(ctx.kysely.db);
+    await sql`PRAGMA cache_size = -32000`.execute(ctx.kysely.db);
   },
 });

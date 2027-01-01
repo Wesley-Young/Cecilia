@@ -1,4 +1,5 @@
 import type { KyselyService } from '@fraqjs/plugin-kysely';
+import { sql } from 'kysely';
 
 import { hasRKeyParam } from '#core/acidify/rkey-cache.ts';
 import type { ChatClient, MediaUrlOptions } from '#core/client/service.ts';
@@ -108,30 +109,37 @@ export class RecordTransfer {
 
   /** Deletes saved outgoing voice records that no stored message or in-flight send references any more. */
   async prune() {
+    let names: string[] | undefined;
+    if (!this.recordsDir) {
+      if (this.memoryRecords.size === 0) return;
+    } else {
+      try {
+        names = await readdir(this.recordsDir);
+      } catch {
+        return;
+      }
+      if (names.length === 0) return;
+    }
+
     const kept = new Set<string>(this.pendingLocalRecords.keys());
+    // Literal predicate matches the `cecilia_messages_local_media` partial index.
     const rows = await this.db
       .selectFrom('cecilia_messages')
       .select('segments')
-      .where('segments', 'like', `%"${localRecord}%`)
+      .where(sql<boolean>`instr(segments, '"local-record:') > 0`)
       .execute();
     for (const row of rows) {
       collectLocalRecords(JSON.parse(row.segments) as Segment[], kept);
     }
     for (const name of this.pendingLocalRecords.keys()) kept.add(name);
 
-    if (!this.recordsDir) {
+    if (!names) {
       for (const name of this.memoryRecords.keys()) {
         if (!kept.has(name)) this.memoryRecords.delete(name);
       }
       return;
     }
 
-    let names: string[];
-    try {
-      names = await readdir(this.recordsDir);
-    } catch {
-      return;
-    }
     await Promise.all(
       names.filter((name) => !kept.has(name)).map((name) => rm(join(this.recordsDir, name), { force: true })),
     );

@@ -308,5 +308,19 @@ export const messageSchema: SchemaDefinition = {
         `.execute(db);
       },
     },
+    '013_message_startup_indexes': {
+      async up(db) {
+        await sql`
+          create index cecilia_messages_sending
+          on cecilia_messages (id)
+          where status = 'sending' and seq is null
+        `.execute(db);
+        await sql`
+          create index cecilia_messages_local_media
+          on cecilia_messages (id)
+          where instr(segments, '"local:') > 0 or instr(segments, '"local-record:') > 0
+        `.execute(db);
+      },
+    },
   },
 };

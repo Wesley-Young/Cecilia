@@ -1,4 +1,5 @@
 import type { KyselyService } from '@fraqjs/plugin-kysely';
+import { sql } from 'kysely';
 
 import { hasRKeyParam } from '#core/acidify/rkey-cache.ts';
 import type { ChatClient, MediaUrlOptions } from '#core/client/service.ts';
@@ -236,12 +237,14 @@ export class ImageTransfer {
     } catch {
       return;
     }
+    if (names.length === 0) return;
     const kept = new Set<string>(this.pendingLocalImages.keys());
     // Include sent rows too: `deliver()` can fill `seq` before the server echo replaces `local:` fileIds.
+    // Literal predicate matches the `cecilia_messages_local_media` partial index.
     const rows = await this.db
       .selectFrom('cecilia_messages')
       .select('segments')
-      .where('segments', 'like', `%"${localImage}%`)
+      .where(sql<boolean>`instr(segments, '"local:') > 0`)
       .execute();
     for (const row of rows) {
       collectLocalImages(JSON.parse(row.segments) as Segment[], kept);
