@@ -42,7 +42,7 @@ import {
   type SegmentType,
   visibleSegments,
 } from '#core/model/segment.ts';
-import type { MessageReactionRow, MessageRow } from './schema.ts';
+import type { MessageRow } from './schema.ts';
 import { SearchQueryWorker } from './search-worker.ts';
 
 /** Bump whenever the tokenization or segment extraction rules change to trigger an automatic background rebuild. */
@@ -884,68 +884,63 @@ export class MessageSearchIndex {
     const type = options.type ?? 'all';
     const hasQuery = options.query.trim().length > 0;
     const limit = Math.min(Math.max(1, Math.floor(options.limit ?? defaultSearchPageSize)), maxSearchPageSize);
-    const hasRange = options.startTime !== undefined && options.endTime !== undefined;
+    const range =
+      options.startTime !== undefined && options.endTime !== undefined
+        ? { start: options.startTime, end: options.endTime }
+        : undefined;
     const senderUins = normalizeSenderUins(options.senderUins);
-    const senderList = senderUins.length > 0 ? sql.join(senderUins) : undefined;
 
     if (!hasQuery) {
       if (type === 'all') {
-        const peerFilter = options.peer
-          ? sql`and scene = ${options.peer.scene} and peer_uin = ${options.peer.uin}`
-          : sql``;
-        const timeFilter = hasRange ? sql`and time >= ${options.startTime} and time < ${options.endTime}` : sql``;
-        const cursorFilter = options.cursor
-          ? sql`and (time < ${options.cursor.time} or (time = ${options.cursor.time} and id < ${options.cursor.id}))`
-          : sql``;
+        const buildBase = (senderUin?: number) => {
+          let query = this.db
+            .selectFrom('cecilia_messages')
+            .select(['id', 'scene', 'peer_uin', 'seq', 'time', 'sender_uin', 'sender_name', 'segments', 'outgoing'])
+            .where('status', '=', 'sent')
+            .where('seq', 'is not', null)
+            .$narrowType<{ seq: number }>();
+          if (options.peer) {
+            query = query.where('scene', '=', options.peer.scene).where('peer_uin', '=', options.peer.uin);
+          }
+          if (senderUin !== undefined) {
+            query = query.where('sender_uin', '=', senderUin);
+          }
+          if (range) {
+            query = query.where('time', '>=', range.start).where('time', '<', range.end);
+          }
+          if (options.cursor) {
+            const cursor = options.cursor;
+            query = query.where((eb) =>
+              eb.or([eb('time', '<', cursor.time), eb.and([eb('time', '=', cursor.time), eb('id', '<', cursor.id)])]),
+            );
+          }
+          return query
+            .orderBy('time', 'desc')
+            .orderBy('id', 'desc')
+            .limit(limit + 1);
+        };
 
         let rows: SearchHitRow[];
         if (senderUins.length > 1) {
           // Union per-sender top-K slices so each branch hits `(scene, peer_uin, sender_uin, time, id)` or
           // `(sender_uin, time, id)` directly.
-          const branches = sql.join(
-            senderUins.map(
-              (uin) => sql`
-                select * from (
-                  select id, scene, peer_uin, seq, time, sender_uin, sender_name, segments, outgoing
-                  from cecilia_messages
-                  where status = 'sent'
-                    and seq is not null
-                    ${peerFilter}
-                    and sender_uin = ${uin}
-                    ${timeFilter}
-                    ${cursorFilter}
-                  order by time desc, id desc
-                  limit ${limit + 1}
-                )
-              `,
-            ),
-            sql`union all`,
-          );
+          const [first, ...rest] = senderUins;
+          let unioned = this.db.selectFrom(buildBase(first).as('branch')).selectAll();
+          for (const uin of rest) {
+            unioned = unioned.unionAll(this.db.selectFrom(buildBase(uin).as('branch')).selectAll());
+          }
           rows = await this.executeReadQuery(
-            sql<SearchHitRow>`
-              select * from (${branches})
-              order by time desc, id desc
-              limit ${limit + 1}
-            `.compile(this.db),
+            this.db
+              .selectFrom(unioned.as('u'))
+              .selectAll()
+              .orderBy('time', 'desc')
+              .orderBy('id', 'desc')
+              .limit(limit + 1)
+              .compile(),
             options.signal,
           );
         } else {
-          const senderFilter = senderUins.length === 1 ? sql`and sender_uin = ${senderUins[0]}` : sql``;
-          rows = await this.executeReadQuery(
-            sql<SearchHitRow>`
-              select id, scene, peer_uin, seq, time, sender_uin, sender_name, segments, outgoing
-              from cecilia_messages
-              where status = 'sent'
-                and seq is not null
-                ${peerFilter}
-                ${senderFilter}
-                ${timeFilter}
-                ${cursorFilter}
-              order by time desc, id desc
-              limit ${limit + 1}
-            `.compile(this.db),
-            options.signal,
-          );
+          rows = await this.executeReadQuery(buildBase(senderUins[0]).compile(), options.signal);
         }
         const hasMore = rows.length > limit;
         const pageRows = hasMore ? rows.slice(0, limit) : rows;
@@ -954,29 +949,49 @@ export class MessageSearchIndex {
         const nextCursor: MessageSearchCursor | null = hasMore && last ? { time: last.time, id: last.id } : null;
         return { items, nextCursor, indexing: this.indexing };
       }
-      const peerFilter = options.peer
-        ? sql`and t.scene = ${options.peer.scene} and t.peer_uin = ${options.peer.uin}`
-        : sql``;
-      const timeFilter = hasRange ? sql`and t.time >= ${options.startTime} and t.time < ${options.endTime}` : sql``;
-      const senderFilter = senderList ? sql`and m.sender_uin in (${senderList})` : sql``;
-      const cursorFilter = options.cursor
-        ? sql`and (t.time < ${options.cursor.time} or (t.time = ${options.cursor.time} and t.message_id < ${options.cursor.id}))`
-        : sql``;
+
+      let query = this.db
+        .selectFrom('cecilia_message_types as t')
+        .innerJoin('cecilia_messages as m', 'm.id', 't.message_id')
+        .select([
+          'm.id',
+          'm.scene',
+          'm.peer_uin',
+          'm.seq',
+          'm.time',
+          'm.sender_uin',
+          'm.sender_name',
+          'm.segments',
+          'm.outgoing',
+        ])
+        .where('t.type', '=', type)
+        .where('m.status', '=', 'sent')
+        .where('m.seq', 'is not', null)
+        .$narrowType<{ seq: number }>();
+      if (options.peer) {
+        query = query.where('t.scene', '=', options.peer.scene).where('t.peer_uin', '=', options.peer.uin);
+      }
+      if (senderUins.length > 0) {
+        query = query.where('m.sender_uin', 'in', senderUins);
+      }
+      if (range) {
+        query = query.where('t.time', '>=', range.start).where('t.time', '<', range.end);
+      }
+      if (options.cursor) {
+        const cursor = options.cursor;
+        query = query.where((eb) =>
+          eb.or([
+            eb('t.time', '<', cursor.time),
+            eb.and([eb('t.time', '=', cursor.time), eb('t.message_id', '<', cursor.id)]),
+          ]),
+        );
+      }
       const rows = await this.executeReadQuery(
-        sql<SearchHitRow>`
-          select m.id, m.scene, m.peer_uin, m.seq, m.time, m.sender_uin, m.sender_name, m.segments, m.outgoing
-          from cecilia_message_types t
-          join cecilia_messages m on m.id = t.message_id
-          where t.type = ${type}
-            and m.status = 'sent'
-            and m.seq is not null
-            ${peerFilter}
-            ${senderFilter}
-            ${timeFilter}
-            ${cursorFilter}
-          order by t.time desc, t.message_id desc
-          limit ${limit + 1}
-        `.compile(this.db),
+        query
+          .orderBy('t.time', 'desc')
+          .orderBy('t.message_id', 'desc')
+          .limit(limit + 1)
+          .compile(),
         options.signal,
       );
       const hasMore = rows.length > limit;
@@ -991,13 +1006,14 @@ export class MessageSearchIndex {
     if (!ftsMatch) {
       return { items: [], nextCursor: null, indexing: this.indexing };
     }
+    const senderList = senderUins.length > 0 ? sql.join(senderUins) : undefined;
     const typeJoin =
       type !== 'all' ? sql`join cecilia_message_types t on t.message_id = m.id and t.type = ${type}` : sql``;
     const peerFilter = options.peer
       ? sql`and m.scene = ${options.peer.scene} and m.peer_uin = ${options.peer.uin}`
       : sql``;
     const senderFilter = senderList ? sql`and m.sender_uin in (${senderList})` : sql``;
-    const timeFilter = hasRange ? sql`and m.time >= ${options.startTime} and m.time < ${options.endTime}` : sql``;
+    const timeFilter = range ? sql`and m.time >= ${range.start} and m.time < ${range.end}` : sql``;
     const cursorFilter = options.cursor
       ? sql`and (m.time < ${options.cursor.time} or (m.time = ${options.cursor.time} and m.id < ${options.cursor.id}))`
       : sql``;
@@ -1393,70 +1409,71 @@ export class MessageSearchIndex {
     const includeReactions = Boolean(options.includeReactions);
     const senderUins = normalizeSenderUins(options.senderUins);
 
-    const statusFilter = includeRecalled ? sql`status in ('sent', 'recalled')` : sql`status = 'sent'`;
-    const seqFilter = includeNotices ? sql`` : sql`and seq is not null`;
-    const peerFilter = options.peer ? sql`and scene = ${options.peer.scene} and peer_uin = ${options.peer.uin}` : sql``;
-    const startFilter = options.startTime !== undefined ? sql`and time >= ${options.startTime}` : sql``;
-    const endFilter = options.endTime !== undefined ? sql`and time < ${options.endTime}` : sql``;
-    const cursorFilter = options.cursor
-      ? ascending
-        ? sql`and (time > ${options.cursor.time} or (time = ${options.cursor.time} and id > ${options.cursor.id}))`
-        : sql`and (time < ${options.cursor.time} or (time = ${options.cursor.time} and id < ${options.cursor.id}))`
-      : sql``;
-    const orderClause = ascending ? sql`order by time asc, id asc` : sql`order by time desc, id desc`;
+    const direction = ascending ? 'asc' : 'desc';
+    const buildBase = (senderUin?: number) => {
+      let query = this.db
+        .selectFrom('cecilia_messages')
+        .select([
+          'id',
+          'scene',
+          'peer_uin',
+          'seq',
+          'time',
+          'sender_uin',
+          'sender_name',
+          'segments',
+          'status',
+          'outgoing',
+          'recall_operator_uin',
+        ]);
+      query = includeRecalled ? query.where('status', 'in', ['sent', 'recalled']) : query.where('status', '=', 'sent');
+      if (!includeNotices) {
+        query = query.where('seq', 'is not', null);
+      }
+      if (options.peer) {
+        query = query.where('scene', '=', options.peer.scene).where('peer_uin', '=', options.peer.uin);
+      }
+      if (senderUin !== undefined) {
+        query = query.where('sender_uin', '=', senderUin);
+      }
+      if (options.startTime !== undefined) {
+        query = query.where('time', '>=', options.startTime);
+      }
+      if (options.endTime !== undefined) {
+        query = query.where('time', '<', options.endTime);
+      }
+      if (options.cursor) {
+        const cursor = options.cursor;
+        const op = ascending ? '>' : '<';
+        query = query.where((eb) =>
+          eb.or([eb('time', op, cursor.time), eb.and([eb('time', '=', cursor.time), eb('id', op, cursor.id)])]),
+        );
+      }
+      return query
+        .orderBy('time', direction)
+        .orderBy('id', direction)
+        .limit(limit + 1);
+    };
 
     let rows: LocalScanRow[];
     if (senderUins.length > 1) {
-      const branches = sql.join(
-        senderUins.map(
-          (uin) => sql`
-            select * from (
-              select
-                id, scene, peer_uin, seq, time, sender_uin, sender_name,
-                segments, status, outgoing, recall_operator_uin
-              from cecilia_messages
-              where ${statusFilter}
-                ${seqFilter}
-                ${peerFilter}
-                and sender_uin = ${uin}
-                ${startFilter}
-                ${endFilter}
-                ${cursorFilter}
-              ${orderClause}
-              limit ${limit + 1}
-            )
-          `,
-        ),
-        sql`union all`,
-      );
+      const [first, ...rest] = senderUins;
+      let unioned = this.db.selectFrom(buildBase(first).as('branch')).selectAll();
+      for (const uin of rest) {
+        unioned = unioned.unionAll(this.db.selectFrom(buildBase(uin).as('branch')).selectAll());
+      }
       rows = await this.executeReadQuery(
-        sql<LocalScanRow>`
-          select * from (${branches})
-          ${orderClause}
-          limit ${limit + 1}
-        `.compile(this.db),
+        this.db
+          .selectFrom(unioned.as('u'))
+          .selectAll()
+          .orderBy('time', direction)
+          .orderBy('id', direction)
+          .limit(limit + 1)
+          .compile(),
         options.signal,
       );
     } else {
-      const senderFilter = senderUins.length === 1 ? sql`and sender_uin = ${senderUins[0]}` : sql``;
-      rows = await this.executeReadQuery(
-        sql<LocalScanRow>`
-          select
-            id, scene, peer_uin, seq, time, sender_uin, sender_name,
-            segments, status, outgoing, recall_operator_uin
-          from cecilia_messages
-          where ${statusFilter}
-            ${seqFilter}
-            ${peerFilter}
-            ${senderFilter}
-            ${startFilter}
-            ${endFilter}
-            ${cursorFilter}
-          ${orderClause}
-          limit ${limit + 1}
-        `.compile(this.db),
-        options.signal,
-      );
+      rows = await this.executeReadQuery(buildBase(senderUins[0]).compile(), options.signal);
     }
 
     const hasMore = rows.length > limit;
@@ -1484,16 +1501,18 @@ export class MessageSearchIndex {
 
       const reactionsByKey = new Map<string, MessageReaction[]>();
       if (seqsByGroup.size > 0) {
-        const predicates = [...seqsByGroup.entries()].map(
-          ([groupUin, seqs]) => sql`(group_uin = ${groupUin} and seq in (${sql.join(seqs)}))`,
-        );
+        const entries = [...seqsByGroup.entries()];
         const reactionRows = await this.executeReadQuery(
-          sql<MessageReactionRow>`
-            select group_uin, seq, code, type, count, is_added, position, sample_uins
-            from cecilia_message_reactions
-            where ${sql.join(predicates, sql` or `)}
-            order by group_uin asc, seq asc, position asc
-          `.compile(this.db),
+          this.db
+            .selectFrom('cecilia_message_reactions')
+            .select(['group_uin', 'seq', 'code', 'type', 'count', 'is_added', 'position', 'sample_uins'])
+            .where((eb) =>
+              eb.or(entries.map(([groupUin, seqs]) => eb.and([eb('group_uin', '=', groupUin), eb('seq', 'in', seqs)]))),
+            )
+            .orderBy('group_uin', 'asc')
+            .orderBy('seq', 'asc')
+            .orderBy('position', 'asc')
+            .compile(),
           options.signal,
         );
         for (const r of reactionRows) {
@@ -1538,35 +1557,29 @@ export class MessageSearchIndex {
     const includeNotices = Boolean(options.includeNotices);
     const senderUins = normalizeSenderUins(options.senderUins);
 
-    const statusFilter = includeRecalled ? sql`status in ('sent', 'recalled')` : sql`status = 'sent'`;
-    const seqFilter = includeNotices ? sql`` : sql`and seq is not null`;
-    const peerFilter = options.peer
-      ? sql`and scene = ${options.peer.scene} and peer_uin = ${options.peer.uin}`
-      : options.scene
-        ? sql`and scene = ${options.scene}`
-        : sql``;
-    const senderFilter =
-      senderUins.length === 1
-        ? sql`and sender_uin = ${senderUins[0]}`
-        : senderUins.length > 1
-          ? sql`and sender_uin in (${sql.join(senderUins)})`
-          : sql``;
-    const startFilter = options.startTime !== undefined ? sql`and time >= ${options.startTime}` : sql``;
-    const endFilter = options.endTime !== undefined ? sql`and time < ${options.endTime}` : sql``;
+    let query = this.db.selectFrom('cecilia_messages').select((eb) => eb.fn.countAll().as('count'));
+    query = includeRecalled ? query.where('status', 'in', ['sent', 'recalled']) : query.where('status', '=', 'sent');
+    if (!includeNotices) {
+      query = query.where('seq', 'is not', null);
+    }
+    if (options.peer) {
+      query = query.where('scene', '=', options.peer.scene).where('peer_uin', '=', options.peer.uin);
+    } else if (options.scene) {
+      query = query.where('scene', '=', options.scene);
+    }
+    if (senderUins.length === 1 && senderUins[0] !== undefined) {
+      query = query.where('sender_uin', '=', senderUins[0]);
+    } else if (senderUins.length > 1) {
+      query = query.where('sender_uin', 'in', senderUins);
+    }
+    if (options.startTime !== undefined) {
+      query = query.where('time', '>=', options.startTime);
+    }
+    if (options.endTime !== undefined) {
+      query = query.where('time', '<', options.endTime);
+    }
 
-    const rows = await this.executeReadQuery(
-      sql<{ count: number }>`
-        select count(*) as count
-        from cecilia_messages
-        where ${statusFilter}
-          ${seqFilter}
-          ${peerFilter}
-          ${senderFilter}
-          ${startFilter}
-          ${endFilter}
-      `.compile(this.db),
-      options.signal,
-    );
+    const rows = await this.executeReadQuery(query.compile(), options.signal);
     return Number(rows[0]?.count ?? 0);
   }
 
@@ -1583,31 +1596,35 @@ export class MessageSearchIndex {
     const includeNotices = Boolean(options.includeNotices);
     const senderUins = normalizeSenderUins(options.senderUins);
 
-    const statusFilter = includeRecalled ? sql`status in ('sent', 'recalled')` : sql`status = 'sent'`;
-    const seqFilter = includeNotices ? sql`` : sql`and seq is not null`;
-    const sceneFilter = options.scene ? sql`and scene = ${options.scene}` : sql``;
-    const senderFilter =
-      senderUins.length === 1
-        ? sql`and sender_uin = ${senderUins[0]}`
-        : senderUins.length > 1
-          ? sql`and sender_uin in (${sql.join(senderUins)})`
-          : sql``;
-    const startFilter = options.startTime !== undefined ? sql`and time >= ${options.startTime}` : sql``;
-    const endFilter = options.endTime !== undefined ? sql`and time < ${options.endTime}` : sql``;
+    let query = this.db
+      .selectFrom('cecilia_messages')
+      .select(['scene', 'peer_uin', (eb) => eb.fn.countAll().as('count')]);
+    query = includeRecalled ? query.where('status', 'in', ['sent', 'recalled']) : query.where('status', '=', 'sent');
+    if (!includeNotices) {
+      query = query.where('seq', 'is not', null);
+    }
+    if (options.scene) {
+      query = query.where('scene', '=', options.scene);
+    }
+    if (senderUins.length === 1 && senderUins[0] !== undefined) {
+      query = query.where('sender_uin', '=', senderUins[0]);
+    } else if (senderUins.length > 1) {
+      query = query.where('sender_uin', 'in', senderUins);
+    }
+    if (options.startTime !== undefined) {
+      query = query.where('time', '>=', options.startTime);
+    }
+    if (options.endTime !== undefined) {
+      query = query.where('time', '<', options.endTime);
+    }
 
     const rows = await this.executeReadQuery(
-      sql<{ scene: Scene; peer_uin: number; count: number }>`
-        select scene, peer_uin, count(*) as count
-        from cecilia_messages
-        where ${statusFilter}
-          ${seqFilter}
-          ${sceneFilter}
-          ${senderFilter}
-          ${startFilter}
-          ${endFilter}
-        group by scene, peer_uin
-        order by count desc, scene asc, peer_uin asc
-      `.compile(this.db),
+      query
+        .groupBy(['scene', 'peer_uin'])
+        .orderBy('count', 'desc')
+        .orderBy('scene', 'asc')
+        .orderBy('peer_uin', 'asc')
+        .compile(),
       options.signal,
     );
     return rows.map((row) => ({

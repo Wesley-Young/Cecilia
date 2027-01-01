@@ -1,5 +1,5 @@
 import type { SchemaDefinition } from '@fraqjs/plugin-kysely';
-import { type Selectable, sql } from 'kysely';
+import type { Selectable } from 'kysely';
 
 import type { Conversation } from '#core/model/contact.ts';
 import type { Scene } from '#core/model/peer.ts';
@@ -145,11 +145,15 @@ export const conversationSchema: SchemaDefinition = {
           .alterTable('cecilia_conversations')
           .addColumn('read_dirty', 'integer', (column) => column.notNull().defaultTo(0))
           .execute();
-        await sql`
-          update cecilia_conversations
-          set read_seq = last_seq, read_time = last_seq_time
-          where unread = 0 and last_seq > 0
-        `.execute(db);
+        await db
+          .updateTable('cecilia_conversations')
+          .set((eb) => ({
+            read_seq: eb.ref('last_seq'),
+            read_time: eb.ref('last_seq_time'),
+          }))
+          .where('unread', '=', 0)
+          .where('last_seq', '>', 0)
+          .execute();
       },
     },
     '008_first_unread': {
@@ -158,70 +162,78 @@ export const conversationSchema: SchemaDefinition = {
           .alterTable('cecilia_conversations')
           .addColumn('first_unread_seq', 'integer', (column) => column.notNull().defaultTo(0))
           .execute();
-        await sql`
-          update cecilia_conversations
-          set first_unread_seq = read_seq + 1
-          where unread > 0 and read_seq > 0 and last_seq > read_seq
-        `.execute(db);
-        const messagesTable = await sql<{ name: string }>`
-          select name from sqlite_master where type = 'table' and name = 'cecilia_messages'
-        `.execute(db);
-        if (messagesTable.rows.length === 0) return;
-        const rows = await sql<{ scene: Scene; peer_uin: number; unread: number; read_seq: number }>`
-          select scene, peer_uin, unread, read_seq
-          from cecilia_conversations
-          where unread > 0
-        `.execute(db);
-        for (const row of rows.rows) {
+        await db
+          .updateTable('cecilia_conversations')
+          .set((eb) => ({ first_unread_seq: eb('read_seq', '+', 1) }))
+          .where('unread', '>', 0)
+          .where('read_seq', '>', 0)
+          .whereRef('last_seq', '>', 'read_seq')
+          .execute();
+        const messagesTable = await db
+          .selectFrom('sqlite_master')
+          .select('name')
+          .where('type', '=', 'table')
+          .where('name', '=', 'cecilia_messages')
+          .executeTakeFirst();
+        if (!messagesTable) return;
+        const rows = await db
+          .selectFrom('cecilia_conversations')
+          .select(['scene', 'peer_uin', 'unread', 'read_seq'])
+          .where('unread', '>', 0)
+          .execute();
+        for (const row of rows) {
           if (row.read_seq > 0) {
-            const firstAfterRead = await sql<{ seq: number | null }>`
-              select min(seq) as seq
-              from cecilia_messages
-              where scene = ${row.scene}
-                and peer_uin = ${row.peer_uin}
-                and seq is not null
-                and seq > ${row.read_seq}
-            `.execute(db);
-            if (firstAfterRead.rows[0]?.seq === row.read_seq + 1) {
-              const firstIncoming = await sql<{ seq: number | null }>`
-                select min(seq) as seq
-                from cecilia_messages
-                where scene = ${row.scene}
-                  and peer_uin = ${row.peer_uin}
-                  and seq is not null
-                  and seq > ${row.read_seq}
-                  and outgoing = 0
-                  and status = 'sent'
-              `.execute(db);
-              const seq = firstIncoming.rows[0]?.seq;
+            const firstAfterRead = await db
+              .selectFrom('cecilia_messages')
+              .select((eb) => eb.fn.min('seq').as('seq'))
+              .where('scene', '=', row.scene)
+              .where('peer_uin', '=', row.peer_uin)
+              .where('seq', 'is not', null)
+              .where('seq', '>', row.read_seq)
+              .executeTakeFirst();
+            if (firstAfterRead?.seq === row.read_seq + 1) {
+              const firstIncoming = await db
+                .selectFrom('cecilia_messages')
+                .select((eb) => eb.fn.min('seq').as('seq'))
+                .where('scene', '=', row.scene)
+                .where('peer_uin', '=', row.peer_uin)
+                .where('seq', 'is not', null)
+                .where('seq', '>', row.read_seq)
+                .where('outgoing', '=', 0)
+                .where('status', '=', 'sent')
+                .executeTakeFirst();
+              const seq = firstIncoming?.seq;
               if (seq != null && seq > 0) {
-                await sql`
-                  update cecilia_conversations
-                  set first_unread_seq = ${seq}
-                  where scene = ${row.scene} and peer_uin = ${row.peer_uin}
-                `.execute(db);
+                await db
+                  .updateTable('cecilia_conversations')
+                  .set({ first_unread_seq: seq })
+                  .where('scene', '=', row.scene)
+                  .where('peer_uin', '=', row.peer_uin)
+                  .execute();
               }
             }
           } else {
             const offset = Math.max(0, row.unread - 1);
-            const nth = await sql<{ seq: number }>`
-              select seq
-              from cecilia_messages
-              where scene = ${row.scene}
-                and peer_uin = ${row.peer_uin}
-                and seq is not null
-                and outgoing = 0
-                and status = 'sent'
-              order by seq desc
-              limit 1 offset ${offset}
-            `.execute(db);
-            const seq = nth.rows[0]?.seq;
+            const nth = await db
+              .selectFrom('cecilia_messages')
+              .select('seq')
+              .where('scene', '=', row.scene)
+              .where('peer_uin', '=', row.peer_uin)
+              .where('seq', 'is not', null)
+              .where('outgoing', '=', 0)
+              .where('status', '=', 'sent')
+              .orderBy('seq', 'desc')
+              .limit(1)
+              .offset(offset)
+              .executeTakeFirst();
+            const seq = nth?.seq;
             if (seq != null && seq > 0) {
-              await sql`
-                update cecilia_conversations
-                set first_unread_seq = ${seq}
-                where scene = ${row.scene} and peer_uin = ${row.peer_uin}
-              `.execute(db);
+              await db
+                .updateTable('cecilia_conversations')
+                .set({ first_unread_seq: seq })
+                .where('scene', '=', row.scene)
+                .where('peer_uin', '=', row.peer_uin)
+                .execute();
             }
           }
         }

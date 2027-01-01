@@ -178,24 +178,30 @@ export const messageSchema: SchemaDefinition = {
     '005_anchor_seq': {
       async up(db) {
         await db.schema.alterTable('cecilia_messages').addColumn('anchor_seq', 'integer').execute();
-        await sql`
-          update cecilia_messages
-          set anchor_seq = coalesce(
-            (
-              select max(sent.seq)
-              from cecilia_messages as sent
-              where sent.scene = cecilia_messages.scene
-                and sent.peer_uin = cecilia_messages.peer_uin
-                and sent.seq is not null
-                and (
-                  sent.time < cecilia_messages.time
-                  or (sent.time = cecilia_messages.time and sent.id < cecilia_messages.id)
-                )
+        await db
+          .updateTable('cecilia_messages')
+          .set((eb) => ({
+            anchor_seq: eb.fn.coalesce(
+              eb
+                .selectFrom('cecilia_messages as sent')
+                .select((seb) => seb.fn.max('sent.seq').as('seq'))
+                .whereRef('sent.scene', '=', 'cecilia_messages.scene')
+                .whereRef('sent.peer_uin', '=', 'cecilia_messages.peer_uin')
+                .where('sent.seq', 'is not', null)
+                .where((web) =>
+                  web.or([
+                    web('sent.time', '<', web.ref('cecilia_messages.time')),
+                    web.and([
+                      web('sent.time', '=', web.ref('cecilia_messages.time')),
+                      web('sent.id', '<', web.ref('cecilia_messages.id')),
+                    ]),
+                  ]),
+                ),
+              eb.val(0),
             ),
-            0
-          )
-          where seq is null
-        `.execute(db);
+          }))
+          .where('seq', 'is', null)
+          .execute();
         await db.schema
           .createIndex('cecilia_messages_anchor')
           .on('cecilia_messages')
@@ -271,10 +277,11 @@ export const messageSchema: SchemaDefinition = {
           .addColumn('message_id', 'integer', (column) => column.notNull())
           .addPrimaryKeyConstraint('cecilia_message_types_pk', ['message_id', 'type'])
           .execute();
-        await sql`
-          create index cecilia_message_types_lookup
-          on cecilia_message_types (scene, peer_uin, type, time desc, message_id desc)
-        `.execute(db);
+        await db.schema
+          .createIndex('cecilia_message_types_lookup')
+          .on('cecilia_message_types')
+          .columns(['scene', 'peer_uin', 'type', 'time desc', 'message_id desc'])
+          .execute();
         await sql`
           create trigger cecilia_message_types_delete
           after delete on cecilia_messages
@@ -286,26 +293,30 @@ export const messageSchema: SchemaDefinition = {
     },
     '011_message_search_senders': {
       async up(db) {
-        await sql`
-          create index cecilia_messages_peer_sender_time
-          on cecilia_messages (scene, peer_uin, sender_uin, time desc, id desc)
-        `.execute(db);
+        await db.schema
+          .createIndex('cecilia_messages_peer_sender_time')
+          .on('cecilia_messages')
+          .columns(['scene', 'peer_uin', 'sender_uin', 'time desc', 'id desc'])
+          .execute();
       },
     },
     '012_message_search_global_indexes': {
       async up(db) {
-        await sql`
-          create index cecilia_messages_sender_time
-          on cecilia_messages (sender_uin, time desc, id desc)
-        `.execute(db);
-        await sql`
-          create index cecilia_message_types_global_lookup
-          on cecilia_message_types (type, time desc, message_id desc)
-        `.execute(db);
-        await sql`
-          create index cecilia_messages_time
-          on cecilia_messages (time desc, id desc)
-        `.execute(db);
+        await db.schema
+          .createIndex('cecilia_messages_sender_time')
+          .on('cecilia_messages')
+          .columns(['sender_uin', 'time desc', 'id desc'])
+          .execute();
+        await db.schema
+          .createIndex('cecilia_message_types_global_lookup')
+          .on('cecilia_message_types')
+          .columns(['type', 'time desc', 'message_id desc'])
+          .execute();
+        await db.schema
+          .createIndex('cecilia_messages_time')
+          .on('cecilia_messages')
+          .columns(['time desc', 'id desc'])
+          .execute();
       },
     },
     '013_message_startup_indexes': {

@@ -1,6 +1,5 @@
 import { serviceToken } from '@fraqjs/kernel';
 import type { KyselyService } from '@fraqjs/plugin-kysely';
-import { sql } from 'kysely';
 
 import type {} from '#core/chat-store/schema.ts';
 import type { ChatClient, PinnedPeers } from '#core/client/service.ts';
@@ -206,10 +205,10 @@ export class ConversationService {
     if (rawGap === 0) return 0;
     const stats = await this.db
       .selectFrom('cecilia_messages')
-      .select([
-        sql<number | null>`min(seq)`.as('min_seq'),
-        sql<number>`count(*)`.as('total'),
-        sql<number>`coalesce(sum(case when outgoing = 0 and status = 'sent' then 1 else 0 end), 0)`.as('incoming'),
+      .select((eb) => [
+        eb.fn.min('seq').as('min_seq'),
+        eb.fn.countAll<number>().as('total'),
+        eb.fn.countAll<number>().filterWhere('outgoing', '=', 0).filterWhere('status', '=', 'sent').as('incoming'),
       ])
       .where('scene', '=', peer.scene)
       .where('peer_uin', '=', peer.uin)
@@ -232,9 +231,9 @@ export class ConversationService {
     if (lastSeq <= readSeq) return 0;
     const stats = await this.db
       .selectFrom('cecilia_messages')
-      .select([
-        sql<number | null>`min(seq)`.as('min_seq'),
-        sql<number | null>`min(case when outgoing = 0 and status = 'sent' then seq else null end)`.as('min_incoming'),
+      .select((eb) => [
+        eb.fn.min('seq').as('min_seq'),
+        eb.fn.min('seq').filterWhere('outgoing', '=', 0).filterWhere('status', '=', 'sent').as('min_incoming'),
       ])
       .where('scene', '=', peer.scene)
       .where('peer_uin', '=', peer.uin)

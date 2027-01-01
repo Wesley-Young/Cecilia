@@ -1,6 +1,5 @@
 import { serviceToken } from '@fraqjs/kernel';
 import type { KyselyService } from '@fraqjs/plugin-kysely';
-import { sql } from 'kysely';
 
 import type { ChatClient } from '#core/client/service.ts';
 import type { ContactService } from '#core/contacts/service.ts';
@@ -1405,8 +1404,8 @@ export class ChatStore {
       .selectAll()
       .where('scene', '=', peer.scene)
       .where('peer_uin', '=', peer.uin)
-      .orderBy(sql`coalesce(seq, anchor_seq, 0)`, 'desc')
-      .orderBy(sql`case when seq is null then 1 else 0 end`, 'desc')
+      .orderBy((eb) => eb.fn.coalesce('seq', 'anchor_seq', eb.val(0)), 'desc')
+      .orderBy((eb) => eb.case().when('seq', 'is', null).then(1).else(0).end(), 'desc')
       .orderBy('id', 'desc')
       .limit(1)
       .executeTakeFirst();

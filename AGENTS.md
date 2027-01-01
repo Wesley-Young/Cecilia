@@ -47,6 +47,7 @@
 - `ChatClient` 有两个实现：`acidify`（真实账号）和 `mock`（开发用），组装时二选一。
 - 事件只在 `ChatEvents` 中声明：`client/*` 是服务器报告的原始变化，`contacts/*` 和 `store/*` 是插件处理后的结果，界面只跟随后者。
 - 表结构在插件的 `apply` 中用 `kysely.schemas.register()` 注册，由 plugin-kysely 在 `start` 时迁移。改表结构时新增迁移，不改已有的迁移。
+- 数据库查询与迁移一律优先使用 Kysely DSL（包括条件聚合 `filterWhere`、`case`/`coalesce`、`unionAll`、带排序方向的索引 `.columns(['time desc', ...])` 等），仅在 Kysely 无法表达的 SQLite 专有语法（`PRAGMA`、FTS5 虚表与 `MATCH`/命令写入、触发器、递归 CTE 跳跃扫描、`VALUES` 表值构造器）或必须使用字面量谓词的 SQLite 局部索引定义与查询时才使用 `sql` 模板。
 - 除数据库迁移外，任何新增的数据或配置迁移逻辑都须在注释中注明引入原因、版本和日期，便于后续评估清理。
 - 用到某个模块的表时，`import type {} from` 声明这些表的文件（`declare module '@fraqjs/plugin-kysely'`），否则界面推导出的类型会丢失。
 
