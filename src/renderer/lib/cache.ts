@@ -9,7 +9,7 @@ import type { InfiniteData } from '@tanstack/react-query';
 import { resetKnownFriendCategories } from './contacts.ts';
 import { clearPendingDownloads } from './download.ts';
 import { emitDomainEvent, patchExtensionAccountSnapshot } from './extensions/domain-events.ts';
-import { chatImageKey, clearImageCacheProgress, prepareChatImage } from './image-cache.ts';
+import { chatImageKey, clearImageCacheProgress, clearPreparedChatImages, prepareChatImage } from './image-cache.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
 import { clearActiveUploads } from './upload.ts';
 import { clearVideoCache } from './video-cache.ts';
@@ -39,7 +39,7 @@ const watchedForwards = new Map<number, { peer: Peer; targetName: string }>();
 /** Longest a message being sent is held back for its images to decode, in ms. */
 const maxImageHoldMs = 300;
 /** Messages being sent that wait for their images, by id, each in its latest version. */
-const heldMessages = new Map<number, { message: ChatMessage }>();
+const heldMessages = new Map<number, { message: ChatMessage; timer?: ReturnType<typeof setTimeout> }>();
 const forwardFailureListeners = new Set<(event: { peer: Peer; targetName: string }) => void>();
 let conversationTimer: ReturnType<typeof setTimeout> | undefined;
 let lastConversationFlush = 0;
@@ -69,17 +69,23 @@ function clearPendingConversations() {
   urgentPeers.clear();
 }
 
+function clearHeldMessages() {
+  for (const entry of heldMessages.values()) clearTimeout(entry.timer);
+  heldMessages.clear();
+}
+
 /**
  * Drops all per-account cached queries and transient buffers when the MessagePort reconnects (account switch or
  * process restart), so data from a previous account can never bleed into the next one.
  */
 export function resetAccountCache() {
   clearPendingConversations();
-  heldMessages.clear();
+  clearHeldMessages();
   watchedForwards.clear();
   clearPendingDownloads();
   clearActiveUploads();
   clearImageCacheProgress();
+  clearPreparedChatImages();
   clearVoiceCache();
   cancelVoiceRecording();
   clearVideoCache();
@@ -182,7 +188,7 @@ function applyConversationDeleted(peer: Peer) {
 }
 
 /** The images of a message that is about to appear as being sent; they are at hand, but not decoded yet. */
-function imagesToPrepare(message: ChatMessage): string[] {
+function imagesToPrepare(message: ChatMessage) {
   if (!message.outgoing || message.status !== 'sending') return [];
   const fileIds = message.segments.flatMap((segment) =>
     segment.type === 'image' && segment.fileId.startsWith(localImagePrefix) ? [segment.fileId] : [],
@@ -209,15 +215,16 @@ function receiveMessage(message: ChatMessage) {
     applyMessage(message);
     return;
   }
-  const entry = { message };
+  const entry: { message: ChatMessage; timer?: ReturnType<typeof setTimeout> } = { message };
   heldMessages.set(message.id, entry);
   const release = () => {
     // Already released, deleted, or from an account that is no longer active.
     if (heldMessages.get(message.id) !== entry) return;
+    clearTimeout(entry.timer);
     heldMessages.delete(message.id);
     applyMessage(entry.message);
   };
-  setTimeout(release, maxImageHoldMs);
+  entry.timer = setTimeout(release, maxImageHoldMs);
   void Promise.allSettled(fileIds.map(prepareChatImage)).then(release);
 }
 
@@ -306,7 +313,11 @@ function applyMessage(message: ChatMessage) {
 }
 
 function applyMessageDeleted(peer: Peer, id: number) {
-  heldMessages.delete(id);
+  const held = heldMessages.get(id);
+  if (held) {
+    clearTimeout(held.timer);
+    heldMessages.delete(id);
+  }
   watchedForwards.delete(id);
   queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(peer)), (data) => {
     if (!data) return data;
