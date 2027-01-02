@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-quick-login",
-  "version": "0.30.2",
+  "version": "0.31.0",
   "description": "Desktop web quick-login settings UI plugin for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",

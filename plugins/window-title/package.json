@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-window-title",
-  "version": "0.30.2",
+  "version": "0.31.0",
   "description": "Customizable window title template plugin for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",

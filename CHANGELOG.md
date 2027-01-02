@@ -2,6 +2,16 @@
 
 All notable changes to Cecilia are documented in this file.
 
+## [v0.31.0] - 2027-01-02
+
+### Features
+
+- Implement ptt waveform parsing ([64ae08e](https://github.com/Wesley-Young/Cecilia/commit/64ae08e95c78f213f825d4339d73f45767f5466c))
+- Implement group announcement C/U/D ([4706ea2](https://github.com/Wesley-Young/Cecilia/commit/4706ea20534a82aa793ab58169fe5f68f2737c0f))
+- Support sending videos ([41be53d](https://github.com/Wesley-Young/Cecilia/commit/41be53d5e6cf12f635ad6a61f9c3ee95ed985a2e))
+
+**Full Changelog**: https://github.com/Wesley-Young/Cecilia/compare/v0.30.2...v0.31.0
+
 ## [v0.30.2] - 2027-01-01
 
 ### Features

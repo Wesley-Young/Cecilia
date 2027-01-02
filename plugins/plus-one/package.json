@@ -1,6 +1,6 @@
 {
   "name": "@acidify/cecilia-plus-one",
-  "version": "0.30.2",
+  "version": "0.31.0",
   "description": "Group message repeat (+1) plugin for Cecilia",
   "private": true,
   "license": "GPL-3.0-only",
