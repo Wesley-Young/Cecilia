@@ -41,3 +41,13 @@ export interface RequestAlert {
 export interface RequestAlertDismiss {
   scene: NotificationScene;
 }
+
+/** A live incoming QQ Mail notification that qualified for a desktop OS notification. */
+export interface MailAlert {
+  uin: number;
+  mailId: string;
+  sender: string;
+  name: string;
+  subject: string;
+  preview: string;
+}

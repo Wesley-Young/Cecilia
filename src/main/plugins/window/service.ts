@@ -34,15 +34,21 @@ export class WindowService {
   private viewingChat: Peer | null = null;
   /** The contact notification pane currently visible on screen (only when Contacts -> Notifications is active). */
   private viewingNotifications: NotificationScene | null = null;
+  /** Whether the standalone QQ Mail conversation pane is currently visible on screen. */
+  private viewingMail = false;
   /** Conversation requested by clicking an OS notification while no renderer listener was attached yet. */
   private pendingOpenChat: Peer | null = null;
   /** Notification scene requested by clicking an OS request notification before any renderer listener attached. */
   private pendingOpenNotifications: NotificationScene | null = null;
+  /** QQ Mail navigation requested by clicking an OS mail notification before any renderer listener attached. */
+  private pendingOpenMail = false;
   private readonly stateListeners = new Set<(state: WindowState | null) => void>();
   private readonly openChatListeners = new Set<(peer: Peer | null) => void>();
   private readonly openNotificationsListeners = new Set<(scene: NotificationScene | null) => void>();
+  private readonly openMailListeners = new Set<(open: boolean | null) => void>();
   private readonly focusChatListeners = new Set<(peer: Peer) => void>();
   private readonly focusNotificationsListeners = new Set<(scene: NotificationScene) => void>();
+  private readonly focusMailListeners = new Set<() => void>();
   private lastMaximized = false;
   private quitting = false;
   private lastActiveProfileId: string | null = null;
@@ -90,8 +96,10 @@ export class WindowService {
       this.restoredChat = null;
       this.viewingChat = null;
       this.viewingNotifications = null;
+      this.viewingMail = false;
       this.pendingOpenChat = null;
       this.pendingOpenNotifications = null;
+      this.pendingOpenMail = false;
     });
     this.applyColorMode(this.prefs.get().colorMode);
     this.offPrefs = this.prefs.onChange((prefs) => {
@@ -296,6 +304,7 @@ export class WindowService {
   /** Brings the main window forward and opens the friend or group notifications pane. */
   openNotifications(scene: NotificationScene) {
     this.pendingOpenChat = null;
+    this.pendingOpenMail = false;
     if (this.openNotificationsListeners.size > 0) {
       this.pendingOpenNotifications = null;
       this.show();
@@ -306,9 +315,59 @@ export class WindowService {
     this.show();
   }
 
+  /** Tracks whether the standalone QQ Mail pane is currently visible in the window. */
+  setViewingMail(viewing: boolean) {
+    this.viewingMail = viewing;
+    if (viewing && this.isFocused()) {
+      this.emitFocusMail();
+    }
+  }
+
+  /** Whether the user is actively viewing the QQ Mail pane in a focused main window. */
+  isViewingMail(): boolean {
+    return this.viewingMail && this.isFocused();
+  }
+
+  /** Subscribes to the user focusing or switching into the visible QQ Mail pane. */
+  onFocusMail(listener: () => void): () => void {
+    this.focusMailListeners.add(listener);
+    return () => {
+      this.focusMailListeners.delete(listener);
+    };
+  }
+
+  /** Streams notification-driven navigation requests to open the QQ Mail pane. */
+  onOpenMail(listener: (open: boolean | null) => void): () => void {
+    this.openMailListeners.add(listener);
+    if (this.pendingOpenMail) {
+      this.pendingOpenMail = false;
+      queueMicrotask(() => {
+        if (this.openMailListeners.has(listener)) listener(true);
+      });
+    }
+    return () => {
+      this.openMailListeners.delete(listener);
+    };
+  }
+
+  /** Brings the main window forward and navigates to the standalone QQ Mail pane. */
+  openMail() {
+    this.pendingOpenChat = null;
+    this.pendingOpenNotifications = null;
+    if (this.openMailListeners.size > 0) {
+      this.pendingOpenMail = false;
+      this.show();
+      for (const listener of this.openMailListeners) listener(true);
+      return;
+    }
+    this.pendingOpenMail = true;
+    this.show();
+  }
+
   /** Brings the main window forward and navigates to `peer` (recreating the window if closed on macOS). */
   openChat(peer: Peer) {
     this.pendingOpenNotifications = null;
+    this.pendingOpenMail = false;
     if (this.openChatListeners.size > 0) {
       this.pendingOpenChat = null;
       this.show();
@@ -333,6 +392,10 @@ export class WindowService {
 
   private emitFocusNotifications(scene: NotificationScene) {
     for (const listener of this.focusNotificationsListeners) listener(scene);
+  }
+
+  private emitFocusMail() {
+    for (const listener of this.focusMailListeners) listener();
   }
 
   getState(): WindowState {
@@ -519,6 +582,7 @@ export class WindowService {
       if (process.platform === 'win32' || process.platform === 'linux') window.flashFrame(false);
       if (this.viewingChat !== null) this.emitFocusChat(this.viewingChat);
       if (this.viewingNotifications !== null) this.emitFocusNotifications(this.viewingNotifications);
+      if (this.viewingMail) this.emitFocusMail();
     });
 
     // Only app:// pages load inside the window; http(s) links open in the system browser.
@@ -631,8 +695,11 @@ export class WindowService {
     this.openChatListeners.clear();
     for (const listener of this.openNotificationsListeners) listener(null);
     this.openNotificationsListeners.clear();
+    for (const listener of this.openMailListeners) listener(null);
+    this.openMailListeners.clear();
     this.focusChatListeners.clear();
     this.focusNotificationsListeners.clear();
+    this.focusMailListeners.clear();
     this.window?.destroy();
   }
 }

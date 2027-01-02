@@ -708,10 +708,13 @@ export interface WindowSession {
   getRestoredChat(): Peer | null;
   setActiveChat(peer: Peer | null, viewing?: boolean): void;
   setViewingNotifications(scene: NotificationScene | null): void;
+  setViewingMail(viewing: boolean): void;
   /** Emits a peer when the user clicks an OS notification to open that conversation, or `null` on dispose. */
   onOpenChat(listener: (peer: Peer | null) => void): () => void;
   /** Emits a scene when the user clicks an OS request notification to open friend/group notifications, or `null` on dispose. */
   onOpenNotifications(listener: (scene: NotificationScene | null) => void): () => void;
+  /** Emits `true` when the user clicks an OS mail notification to open QQ Mail, or `null` on dispose. */
+  onOpenMail(listener: (open: boolean | null) => void): () => void;
   getState(): WindowState;
   /** Emits the latest state whenever it changes, or `null` when the service disposes. */
   onStateChange(listener: (state: WindowState | null) => void): () => void;
@@ -1272,11 +1275,17 @@ export function createShellRouter(
       setViewingNotifications: t.procedure
         .input(z.object({ scene: z.enum(['friend', 'group']).nullable() }))
         .mutation(({ input }) => window.setViewingNotifications(input.scene)),
+      setViewingMail: t.procedure
+        .input(z.object({ viewing: z.boolean() }))
+        .mutation(({ input }) => window.setViewingMail(input.viewing)),
       openChatEvents: t.procedure.subscription(({ signal }) =>
         listenEvents<Peer>((listener) => window.onOpenChat(listener), signal),
       ),
       openNotificationsEvents: t.procedure.subscription(({ signal }) =>
         listenEvents<NotificationScene>((listener) => window.onOpenNotifications(listener), signal),
+      ),
+      openMailEvents: t.procedure.subscription(({ signal }) =>
+        listenEvents<boolean>((listener) => window.onOpenMail(listener), signal),
       ),
       state: t.procedure.query(() => window.getState()),
       stateUpdates: t.procedure.subscription(({ signal }) =>

@@ -117,6 +117,14 @@
       "cecilia-source": "./src/import/service.ts",
       "default": "./src/import/service.ts"
     },
+    "./mail": {
+      "cecilia-source": "./src/mail/index.ts",
+      "default": "./src/mail/index.ts"
+    },
+    "./mail/service": {
+      "cecilia-source": "./src/mail/service.ts",
+      "default": "./src/mail/service.ts"
+    },
     "./mock": {
       "cecilia-source": "./src/mock/index.ts",
       "default": "./src/mock/index.ts"

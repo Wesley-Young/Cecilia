@@ -1,5 +1,11 @@
 import type { BeginFileUploadInput } from '@acidify/cecilia-core/chat-store/files';
-import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
+import type {
+  AlertDismiss,
+  MailAlert,
+  MessageAlert,
+  RequestAlert,
+  RequestAlertDismiss,
+} from '@acidify/cecilia-core/model/alert';
 import type {
   ImportAccountContext,
   ImportBatchInput,
@@ -104,7 +110,9 @@ export type AccountAlertEvent =
   | { kind: 'show'; profileId: string | null; alert: MessageAlert }
   | { kind: 'dismiss'; profileId: string | null; dismiss: AlertDismiss }
   | { kind: 'show-request'; profileId: string | null; alert: RequestAlert }
-  | { kind: 'dismiss-request'; profileId: string | null; dismiss: RequestAlertDismiss };
+  | { kind: 'dismiss-request'; profileId: string | null; dismiss: RequestAlertDismiss }
+  | { kind: 'show-mail'; profileId: string | null; alert: MailAlert }
+  | { kind: 'dismiss-mail'; profileId: string | null };
 
 /** Concrete local or remote backend runner managed internally by `AccountManager`. */
 export interface AccountRunner extends AccountsSession {

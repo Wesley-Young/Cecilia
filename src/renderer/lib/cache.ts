@@ -86,6 +86,7 @@ export function resetAccountCache() {
   queryClient.removeQueries({ queryKey: chatImageKey });
   queryClient.removeQueries({ queryKey: core.faces.pathKey() });
   queryClient.removeQueries({ queryKey: core.collections.pathKey() });
+  queryClient.removeQueries({ queryKey: core.mail.pathKey() });
   void queryClient.resetQueries({ queryKey: core.login.pathKey() });
   void queryClient.resetQueries({ queryKey: core.sync.pathKey() });
   void queryClient.resetQueries({ queryKey: core.conversations.pathKey() });
@@ -553,6 +554,10 @@ export function applyUpdate(update: ChatUpdate) {
       break;
     case 'custom-faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.customList.queryKey() });
+      break;
+    case 'mail-changed':
+      void queryClient.invalidateQueries({ queryKey: core.mail.summary.pathKey() });
+      void queryClient.invalidateQueries({ queryKey: core.mail.history.pathKey() });
       break;
     case 'market-faces':
       void queryClient.invalidateQueries({ queryKey: core.faces.marketPackages.queryKey() });

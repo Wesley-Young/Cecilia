@@ -7,6 +7,7 @@ import type { ChatContext } from '@acidify/cecilia-core/context';
 import type { ConversationService } from '@acidify/cecilia-core/conversations/service';
 import type { FaceService } from '@acidify/cecilia-core/faces/service';
 import type { ImportService } from '@acidify/cecilia-core/import/service';
+import type { MailService } from '@acidify/cecilia-core/mail/service';
 import type { ProtocolService } from '@acidify/cecilia-core/protocol/service';
 import type { QzoneService } from '@acidify/cecilia-core/qzone/service';
 import type { SyncService } from '@acidify/cecilia-core/sync/service';
@@ -19,6 +20,7 @@ import { conversationRoutes } from './routes/conversations.ts';
 import { faceRoutes } from './routes/faces.ts';
 import { importRoutes } from './routes/import.ts';
 import { loginRoutes } from './routes/login.ts';
+import { mailRoutes } from './routes/mail.ts';
 import { mediaRoutes } from './routes/media.ts';
 import { messageRoutes } from './routes/messages.ts';
 import { protocolRoutes } from './routes/protocol.ts';
@@ -41,6 +43,7 @@ export interface RouterServices {
   qzone: QzoneService;
   collections: CollectionService;
   imports: ImportService;
+  mail: MailService;
   protocol: ProtocolService;
   account: AccountService;
 }
@@ -58,6 +61,7 @@ export function createCoreRouter(services: RouterServices) {
     qzone: qzoneRoutes(services.qzone),
     collections: collectionRoutes(services.collections),
     import: importRoutes(services.imports),
+    mail: mailRoutes(services.mail),
     protocol: protocolRoutes(services.protocol),
     settings: settingRoutes(services.account),
     ...updateRoutes(services.ctx),

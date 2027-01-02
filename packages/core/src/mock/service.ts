@@ -60,6 +60,7 @@ import {
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFile, GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
+import type { IncomingMail, MailNotifySnapshot } from '#core/model/mail.ts';
 import {
   datalineSessionDedupKey,
   type ForwardedMessage,
@@ -249,6 +250,8 @@ export class MockClient extends ChatClient {
   private readonly groupNotificationsFiltered: GroupNotification[];
   private readonly customFaces = getMockCustomFaces();
   private readonly collectionStore = new MockCollectionStore(self.uin);
+  private mockMails: IncomingMail[];
+  private readonly notifiedMailIds = new Set<string>();
   private readonly ctx: ChatContext;
 
   constructor(ctx: ChatContext, options: MockOptions = {}) {
@@ -261,6 +264,38 @@ export class MockClient extends ChatClient {
     const groupNotifications = createMockGroupNotifications(now);
     this.groupNotificationsNormal = groupNotifications.normal;
     this.groupNotificationsFiltered = groupNotifications.filtered;
+    this.mockMails = [
+      {
+        uin: self.uin,
+        mailId: 'mock-mail-1',
+        sender: 'noreply@github.com',
+        name: 'GitHub',
+        subject: '[Wesley-Young/Cecilia] Pull request #58: Integrate QQ Mail API',
+        preview: 'All checks have passed on the latest commit. Ready for final review.',
+        time: now - 180,
+        readUrl: 'https://mail.qq.com/',
+      },
+      {
+        uin: self.uin,
+        mailId: 'mock-mail-2',
+        sender: 'service@qq.com',
+        name: 'QQ 邮箱团队',
+        subject: '欢迎使用 QQ 邮箱网页版与桌面提醒',
+        preview: '新邮件到达时将即时推送摘要到 Cecilia 会话列表中，点击卡片即可跳转阅读。',
+        time: now - 3600,
+        readUrl: 'https://mail.qq.com/',
+      },
+      {
+        uin: self.uin,
+        mailId: 'mock-mail-3',
+        sender: 'weekly@typescript.dev',
+        name: 'TypeScript Weekly',
+        subject: 'TypeScript 7 native compiler preview & workspace updates',
+        preview: 'Highlights from this week include faster type checking across monorepos and improved diagnostics.',
+        time: now - 86_400,
+        readUrl: 'https://mail.qq.com/',
+      },
+    ];
   }
 
   get loginState(): LoginState {
@@ -2160,6 +2195,31 @@ export class MockClient extends ChatClient {
     this.ensureOnline();
     const match = /^u_mock_([1-9]\d{3,10})$/.exec(uid.trim());
     return match ? Number(match[1]) : null;
+  }
+
+  async fetchMailNotifyInfo(): Promise<MailNotifySnapshot> {
+    this.ensureOnline();
+    await delay(120);
+    const newMails = this.mockMails.filter((mail) => !this.notifiedMailIds.has(mail.mailId));
+    return {
+      unreadCount: newMails.length,
+      newCount: newMails.length,
+      newMails,
+      nextSyncIntervalSeconds: 600,
+    };
+  }
+
+  async markMailsNotified(mailIds: string[]): Promise<void> {
+    this.ensureOnline();
+    for (const id of mailIds) this.notifiedMailIds.add(id);
+  }
+
+  async deleteMails(mailIds: string[]): Promise<void> {
+    this.ensureOnline();
+    await delay(100);
+    const deleted = new Set(mailIds);
+    this.mockMails = this.mockMails.filter((mail) => !deleted.has(mail.mailId));
+    for (const id of mailIds) this.notifiedMailIds.add(id);
   }
 
   private setState(state: LoginState) {

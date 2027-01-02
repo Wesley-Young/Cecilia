@@ -44,6 +44,7 @@ import type {
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { LoginState, QuickLoginCredentials } from '#core/model/login.ts';
+import type { MailNotifySnapshot } from '#core/model/mail.ts';
 import type {
   ForwardedMessage,
   InlineKeyboardClickResult,
@@ -437,4 +438,13 @@ export abstract class ChatClient {
 
   /** Resolves an NT UID (`u_...`) to its QQ number, checking the local identity cache first. */
   abstract resolveUin(uid: string, options?: { cacheOnly?: boolean }): Promise<number | null>;
+
+  /** Fetches the account's QQ Mail notification summary and any newly arrived mail items. */
+  abstract fetchMailNotifyInfo(): Promise<MailNotifySnapshot>;
+
+  /** Marks the given QQ Mail IDs as notified on the server. */
+  abstract markMailsNotified(mailIds: string[]): Promise<void>;
+
+  /** Moves the given QQ Mail IDs to the trash on the server. */
+  abstract deleteMails(mailIds: string[]): Promise<void>;
 }

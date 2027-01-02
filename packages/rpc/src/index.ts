@@ -7,6 +7,7 @@ import { definePlugin } from '@acidify/cecilia-core/context';
 import { ConversationService } from '@acidify/cecilia-core/conversations/service';
 import { FaceService } from '@acidify/cecilia-core/faces/service';
 import { ImportService } from '@acidify/cecilia-core/import/service';
+import { MailService } from '@acidify/cecilia-core/mail/service';
 import { ProtocolService } from '@acidify/cecilia-core/protocol/service';
 import { QzoneService } from '@acidify/cecilia-core/qzone/service';
 import { SyncService } from '@acidify/cecilia-core/sync/service';
@@ -26,6 +27,7 @@ export const RpcPlugin = definePlugin({
     qzone: QzoneService,
     collections: CollectionService,
     imports: ImportService,
+    mail: MailService,
     protocol: ProtocolService,
     account: AccountService,
   },
@@ -42,6 +44,7 @@ export const RpcPlugin = definePlugin({
       qzone: ctx.qzone,
       collections: ctx.collections,
       imports: ctx.imports,
+      mail: ctx.mail,
       protocol: ctx.protocol,
       account: ctx.account,
     });

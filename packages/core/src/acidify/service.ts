@@ -33,6 +33,7 @@ import {
   ProtocolEventGroupReactionChanged,
   ProtocolEventGroupSpecialTitleGranted,
   ProtocolEventGroupWholeMuted,
+  ProtocolEventMailNotificationReceived,
   ProtocolEventMessageRecalled,
   ProtocolEventMessageReceived,
   ProtocolEventPinChanged,
@@ -111,6 +112,7 @@ import type {
 import type { GroupAlbumMediaPage, GroupAlbumPage } from '#core/model/group-album.ts';
 import type { GroupFileList } from '#core/model/group-file.ts';
 import type { DisconnectNotice, LoginState, QuickLoginCredentials } from '#core/model/login.ts';
+import type { MailNotifySnapshot } from '#core/model/mail.ts';
 import {
   datalineSessionDedupKey,
   type ForwardedMessage,
@@ -193,6 +195,7 @@ import {
 import { toGroupAlbumMediaPage, toGroupAlbumPage } from './mapper/group-album.ts';
 import { toGroupFileList } from './mapper/group-file.ts';
 import { toDataUrl, toDisconnectNotice, toQrCodeState } from './mapper/login.ts';
+import { toIncomingMail, toMailNotifySnapshot } from './mapper/mail.ts';
 import {
   fromRecallReceipt,
   toDatalineDeviceType,
@@ -917,6 +920,12 @@ export class AcidifyClient extends ChatClient {
 
     if (event instanceof ProtocolEventVoiceTranscribed) {
       this.handleVoiceTranscribed(connection, event);
+      return;
+    }
+
+    if (event instanceof ProtocolEventMailNotificationReceived) {
+      const mail = toIncomingMail(event.notification, connection.uin);
+      if (mail) this.ctx.emit('client/mail', mail);
     }
   }
 
@@ -2849,6 +2858,43 @@ export class AcidifyClient extends ChatClient {
       this.ctx.logger.debug(`Cannot resolve uin for uid ${uid}: ${describe(error)}`);
     }
     return null;
+  }
+
+  private mailError(error: unknown, fallback: string) {
+    if (error instanceof AppError) return error;
+    const info = classifyError(error);
+    const reason = info.serviceMessage || fallback;
+    return new AppError('bad_gateway', info.code == null ? reason : `${reason}（${info.code}）`, { cause: error });
+  }
+
+  async fetchMailNotifyInfo(): Promise<MailNotifySnapshot> {
+    const client = this.online();
+    try {
+      const info = await client.mail.fetchNotifyInfo();
+      return toMailNotifySnapshot(info, Number(client.uin));
+    } catch (error) {
+      throw this.mailError(error, '获取 QQ 邮箱通知失败');
+    }
+  }
+
+  async markMailsNotified(mailIds: string[]): Promise<void> {
+    if (mailIds.length === 0) return;
+    const client = this.online();
+    try {
+      await client.mail.markNotified(mailIds);
+    } catch (error) {
+      throw this.mailError(error, '标记邮件已通知失败');
+    }
+  }
+
+  async deleteMails(mailIds: string[]): Promise<void> {
+    if (mailIds.length === 0) return;
+    const client = this.online();
+    try {
+      await client.mail.deleteMails(mailIds);
+    } catch (error) {
+      throw this.mailError(error, '删除邮件失败');
+    }
   }
 
   private setState(state: LoginState) {

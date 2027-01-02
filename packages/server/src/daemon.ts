@@ -425,6 +425,14 @@ export class CeciliaDaemon {
         if (this.activeContext !== ctx) return;
         this.broadcastControl({ kind: 'request-alert-dismiss', dismiss });
       },
+      onMailAlert: (alert) => {
+        if (this.activeContext !== ctx) return;
+        this.broadcastControl({ kind: 'mail-alert', alert });
+      },
+      onMailDismiss: () => {
+        if (this.activeContext !== ctx) return;
+        this.broadcastControl({ kind: 'mail-alert-dismiss' });
+      },
     });
     this.logger.info(`Active account ready (${profileId ?? 'unconfigured'})`);
   }

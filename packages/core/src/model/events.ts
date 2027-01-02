@@ -1,4 +1,4 @@
-import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from './alert.ts';
+import type { AlertDismiss, MailAlert, MessageAlert, RequestAlert, RequestAlertDismiss } from './alert.ts';
 import type {
   Conversation,
   Friend,
@@ -11,6 +11,7 @@ import type {
   MemberRole,
 } from './contact.ts';
 import type { LoginState } from './login.ts';
+import type { IncomingMail } from './mail.ts';
 import type {
   ChatMessage,
   GroupEssenceEvent,
@@ -34,6 +35,7 @@ export type GroupNotificationPushKind = 'join-request' | 'invited-join-request' 
  */
 export type ChatEvents = {
   'client/login': LoginState;
+  'client/mail': IncomingMail;
   'client/message': RemoteMessage;
   'client/dataline-message': RemoteDatalineMessage;
   'client/recall': { peer: Peer; seq: number; operatorUin: number | undefined };
@@ -116,6 +118,12 @@ export type ChatEvents = {
   'store/alert': MessageAlert;
   /** Delivered desktop notifications for a peer or specific recalled message seq should be dismissed. */
   'store/alert-dismiss': AlertDismiss;
+  /** Stored mail summary or history changed (new mail, read state, or deletion). */
+  'store/mail-changed': undefined;
+  /** A live incoming mail qualified for a desktop OS notification (forwarded to the main process, not renderers). */
+  'store/mail-alert': MailAlert;
+  /** Delivered desktop mail notifications should be dismissed. */
+  'store/mail-alert-dismiss': undefined;
   /** A group's essence list changed on the server; cached pages for this group are out of date. */
   'store/group-essence': { group: number };
   /** A group's shared files changed on the server; cached folder pages for this group are out of date. */

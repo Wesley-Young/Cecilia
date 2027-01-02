@@ -71,6 +71,8 @@ export type ChatUpdate =
   | { type: 'faces' }
   /** The account's favorited custom face list was refreshed or cleared. */
   | { type: 'custom-faces' }
+  /** Stored mail summary or history changed. */
+  | { type: 'mail-changed' }
   /** The account's owned market face package list was refreshed. */
   | { type: 'market-faces' };
 
@@ -103,6 +105,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
     ctx.on('contacts/notification-unread', (unread) => push({ type: 'notification-unread', unread })),
     ctx.on('faces/updated', () => push({ type: 'faces' })),
     ctx.on('faces/custom-updated', () => push({ type: 'custom-faces' })),
+    ctx.on('store/mail-changed', () => push({ type: 'mail-changed' })),
     ctx.on('faces/market-packages-updated', () => push({ type: 'market-faces' })),
   ];
   return () => {

@@ -10,6 +10,7 @@ import { ConversationsPlugin } from '#core/conversations/index.ts';
 import { DatabasePlugin } from '#core/database/index.ts';
 import { FacesPlugin } from '#core/faces/index.ts';
 import { ImportPlugin } from '#core/import/index.ts';
+import { MailPlugin } from '#core/mail/index.ts';
 import type { AccountConfig } from '#core/model/settings.ts';
 import { ProtocolPlugin } from '#core/protocol/index.ts';
 import { QzonePlugin } from '#core/qzone/index.ts';
@@ -63,6 +64,7 @@ export function createAccount(
     searchDbPath: config.profileDir ? sqliteUrl : undefined,
   });
   ctx.install(ConversationsPlugin);
+  ctx.install(MailPlugin);
   ctx.install(SyncPlugin);
   ctx.install(QzonePlugin);
   ctx.install(CollectionsPlugin);

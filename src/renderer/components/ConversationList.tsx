@@ -30,7 +30,9 @@ import { VList, type VListHandle } from 'virtua';
 
 import { ContextMenu, ContextMenuItem, ContextSubmenu, type MenuPosition } from '@/components/ContextMenu';
 import { ExtensionSlot } from '@/components/ExtensionSlot';
+import { useExternalLink } from '@/components/ExternalLinkDialog';
 import Flash from '@/components/Flash';
+import { MailRow, type MailSummary } from '@/components/MailPane';
 import PeerAvatar from '@/components/PeerAvatar';
 import { useIncreaseCount } from '@/components/useIncreaseCount';
 import { isFriendListReady } from '@/lib/contacts';
@@ -111,6 +113,7 @@ interface ShieldedSummary {
 }
 
 type ListEntry =
+  | { kind: 'mail'; key: 'mail'; summary: MailSummary }
   | { kind: 'conversation'; key: string; conversation: Conversation }
   | { kind: 'assistant'; key: typeof assistantEntryKey; summary: AssistantSummary }
   | { kind: 'shielded'; key: typeof shieldedEntryKey; summary: ShieldedSummary }
@@ -151,6 +154,9 @@ interface Props {
   online: boolean;
   selfUin?: number | null;
   selected: Peer | undefined;
+  mail: MailSummary | undefined;
+  mailActive: boolean;
+  onMail: () => void;
   /** Unsent draft previews keyed by `peerKey(peer)`. */
   draftPreviews?: ReadonlyMap<string, string>;
   /** Set when this window sends a message, so that conversation moves to the top right away. */
@@ -532,13 +538,16 @@ export default function ConversationList({
   online,
   selfUin,
   selected,
+  mail,
+  mailActive,
+  onMail,
   draftPreviews,
   promoted,
   onSelect,
   onDropFiles,
   onFolderNavigate,
 }: Props) {
-  const selectedKey = selected ? peerKey(selected) : undefined;
+  const selectedKey = mailActive && mail ? 'mail' : selected ? peerKey(selected) : undefined;
   const [activeFolder, setActiveFolder] = useState<FolderKind>();
   const prevViewingFolderRef = useRef<FolderKind>(undefined);
   const folderMotionRef = useRef<'enter' | 'back'>(undefined);
@@ -684,11 +693,20 @@ export default function ConversationList({
     if (!insertedAssistant && assistantSummary) {
       entries.push({ kind: 'assistant', key: assistantEntryKey, summary: assistantSummary });
     }
+    if (mail) {
+      const time = mail.time || Number.POSITIVE_INFINITY;
+      const index = entries.findIndex((entry) =>
+        entry.kind === 'conversation'
+          ? !entry.conversation.pinned && time >= entry.conversation.time
+          : entry.kind === 'assistant' && !assistantPinned && time >= entry.summary.time,
+      );
+      entries.splice(index < 0 ? entries.length : index, 0, { kind: 'mail', key: 'mail', summary: mail });
+    }
     if (shieldedSummary) {
       entries.push({ kind: 'shielded', key: shieldedEntryKey, summary: shieldedSummary });
     }
     return entries;
-  }, [mainConversations, assistantSummary, shieldedSummary, assistantPinned]);
+  }, [mainConversations, assistantSummary, shieldedSummary, assistantPinned, mail]);
 
   const assistantEntries = useMemo<ListEntry[]>(
     () =>
@@ -735,8 +753,19 @@ export default function ConversationList({
   );
   const groups = useQuery({ ...core.contacts.groups.queryOptions(), enabled: online });
   const groupsByUin = useMemo(() => new Map((groups.data ?? []).map((group) => [group.uin, group])), [groups.data]);
+  const openExternalLink = useExternalLink();
   const markAssistantRead = useMutation(
     core.conversations.markAssistantRead.mutationOptions({
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const syncMail = useMutation(
+    core.mail.sync.mutationOptions({
+      onError: (error) => toast.danger(errorMessage(error)),
+    }),
+  );
+  const markMailRead = useMutation(
+    core.mail.markRead.mutationOptions({
       onError: (error) => toast.danger(errorMessage(error)),
     }),
   );
@@ -753,9 +782,14 @@ export default function ConversationList({
   );
 
   const { mutate: mutateAssistantRead } = markAssistantRead;
+  const { mutate: mutateSyncMail } = syncMail;
+  const { mutate: mutateMailRead } = markMailRead;
   const { mutate: mutatePinned } = setPinned;
   const { mutate: mutateMsgMask } = setGroupMsgMask;
   const handleMarkAssistantRead = useCallback(() => mutateAssistantRead(), [mutateAssistantRead]);
+  const handleSyncMail = useCallback(() => mutateSyncMail(), [mutateSyncMail]);
+  const handleMarkMailRead = useCallback(() => mutateMailRead({}), [mutateMailRead]);
+  const handleOpenMailInbox = useCallback(() => openExternalLink?.('https://mail.qq.com/'), [openExternalLink]);
   const togglePin = useCallback((peer: Peer, pinned: boolean) => mutatePinned({ peer, pinned }), [mutatePinned]);
   const changeMsgMask = useCallback(
     (group: number, msgMask: GroupMsgMask) => mutateMsgMask({ group, msgMask }),
@@ -778,6 +812,7 @@ export default function ConversationList({
   const viewingFolderRef = useRef(viewingFolder);
   const orderRef = useRef(orderState);
   const prevByKey = useRef(conversationByKey);
+  const prevMailTime = useRef(mail?.time ?? 0);
   const prevAssistantPinned = useRef(assistantPinned);
   const pendingPromote = useRef<{ key: string; expiresAt: number }>(undefined);
   const hovered = useRef(false);
@@ -847,6 +882,9 @@ export default function ConversationList({
     viewingFolderRef.current = viewingFolder;
     const prev = prevByKey.current;
     prevByKey.current = conversationByKey;
+    const nextMailTime = mail?.time ?? 0;
+    const mailMoved = nextMailTime > prevMailTime.current;
+    prevMailTime.current = nextMailTime;
     const assistantRepinned = prevAssistantPinned.current !== assistantPinned;
     prevAssistantPinned.current = assistantPinned;
     const current = orderRef.current.keys;
@@ -912,6 +950,8 @@ export default function ConversationList({
       latestKeys.length === 0 ||
       removed ||
       structureChanged ||
+      (entryByKey.has('mail') && !current.includes('mail')) ||
+      mailMoved ||
       assistantRepinned ||
       selectedAdded ||
       urgentReorder ||
@@ -940,6 +980,7 @@ export default function ConversationList({
     assistantKeys,
     shieldedKeys,
     assistantPinned,
+    mail?.time,
     cancelReorder,
     commitOrder,
   ]);
@@ -1053,6 +1094,7 @@ export default function ConversationList({
   const index = useMemo(() => {
     if (!searching) return undefined;
     return new SearchIndex(searchPool, (entry) => {
+      if (entry.kind === 'mail') return { names: ['QQ 邮箱', 'QQ邮箱', '邮件'], tier: SearchTier.Main };
       if (entry.kind === 'assistant') return { names: ['群助手'], tier: SearchTier.Main };
       if (entry.kind === 'shielded') return { names: ['已屏蔽的群', '屏蔽'], tier: SearchTier.Main };
       if (entry.kind === 'contact') return { names: entry.names, number: entry.peer.uin, tier: SearchTier.Contact };
@@ -1092,6 +1134,15 @@ export default function ConversationList({
   const visibleIndexRef = useRef(visibleIndexByKey);
   visibleIndexRef.current = visibleIndexByKey;
 
+  const openMail = useCallback(() => {
+    const index = searching ? undefined : visibleIndexRef.current.get('mail');
+    if (index === undefined) pendingScroll.current = 'mail';
+    else listRef.current?.scrollToIndex(index, { align: 'nearest' });
+    setQuery('');
+    setActiveFolder(undefined);
+    onMail();
+  }, [onMail, searching]);
+
   const focusRow = useCallback(
     (key: string) => {
       const targetIndex = visibleIndexRef.current.get(key);
@@ -1124,7 +1175,7 @@ export default function ConversationList({
   useEffect(() => {
     if (searching || viewingFolder !== undefined || !pendingLocate.current) return;
     const target = pendingLocate.current;
-    if (!conversationByKey.has(target)) {
+    if (target !== 'mail' && !conversationByKey.has(target)) {
       pendingLocate.current = undefined;
       return;
     }
@@ -1146,26 +1197,34 @@ export default function ConversationList({
     };
     return {
       selectAdjacent: (offset) => {
-        const keys = items.flatMap((entry) => (entry.kind === 'conversation' ? [entry.key] : []));
+        const keys = items.flatMap((entry) =>
+          entry.kind === 'conversation' || entry.kind === 'mail' ? [entry.key] : [],
+        );
         const at = selectedKey === undefined ? -1 : keys.indexOf(selectedKey);
         // From a conversation that is not in this list, start at the end the key leads away from.
         const next = at === -1 ? (offset === 1 ? 0 : keys.length - 1) : (at + offset + keys.length) % keys.length;
+        if (keys[next] === 'mail') return openMail();
         const target = conversationByKey.get(keys[next] ?? '');
         if (target) open(target);
       },
       selectNextUnread: () => {
-        const listed = mainEntries.flatMap((entry) => (entry.kind === 'conversation' ? [entry.conversation] : []));
-        const at = listed.findIndex((conversation) => peerKey(conversation.peer) === selectedKey);
-        const target = [...listed.slice(at + 1), ...listed.slice(0, at + 1)].find(
-          (conversation) =>
-            !conversation.muted && conversation.unread > 0 && peerKey(conversation.peer) !== selectedKey,
+        const listed = mainEntries.filter(
+          (entry): entry is Extract<ListEntry, { kind: 'conversation' | 'mail' }> =>
+            entry.kind === 'conversation' || entry.kind === 'mail',
+        );
+        const at = listed.findIndex((entry) => entry.key === selectedKey);
+        const target = [...listed.slice(at + 1), ...listed.slice(0, at + 1)].find((entry) =>
+          entry.kind === 'mail'
+            ? entry.summary.unread > 0 && entry.key !== selectedKey
+            : !entry.conversation.muted && entry.conversation.unread > 0 && entry.key !== selectedKey,
         );
         if (!target) {
           toast('没有未读会话');
           return;
         }
         if (viewingFolder !== undefined) setActiveFolder(undefined);
-        open(target);
+        if (target.kind === 'mail') return openMail();
+        open(target.conversation);
       },
       locateUnread: () => {
         const inFolder = viewingFolder !== undefined;
@@ -1174,19 +1233,22 @@ export default function ConversationList({
             ? orderRef.current.keys
             : mainEntries.map((entry) => entry.key);
         const displayedSet = new Set(displayedKeys);
-        const hasMissingUnread = mainConversations.some(
-          (conversation) =>
-            !conversation.muted && conversation.unread > 0 && !displayedSet.has(peerKey(conversation.peer)),
-        );
+        const hasMissingUnread =
+          mainConversations.some(
+            (conversation) =>
+              !conversation.muted && conversation.unread > 0 && !displayedSet.has(peerKey(conversation.peer)),
+          ) ||
+          (mail !== undefined && mail.unread > 0 && !displayedSet.has('mail'));
         if (!inFolder && hasMissingUnread) commitOrder();
 
-        const sourceConversations =
-          inFolder || hasMissingUnread
-            ? mainConversations
-            : items.flatMap((entry) => (entry.kind === 'conversation' ? [entry.conversation] : []));
-        const unreadKeys = sourceConversations
-          .filter((conversation) => !conversation.muted && conversation.unread > 0)
-          .map((conversation) => peerKey(conversation.peer));
+        const sourceEntries = inFolder || hasMissingUnread ? activeEntries : items;
+        const unreadKeys = sourceEntries.flatMap((entry) => {
+          if (entry.kind === 'mail') return entry.summary.unread > 0 ? [entry.key] : [];
+          if (entry.kind === 'conversation' && !entry.conversation.muted && entry.conversation.unread > 0) {
+            return [entry.key];
+          }
+          return [];
+        });
 
         if (unreadKeys.length === 0) {
           lastLocated.current = undefined;
@@ -1215,6 +1277,7 @@ export default function ConversationList({
       },
     };
   }, [
+    activeEntries,
     mainConversations,
     mainEntries,
     items,
@@ -1227,6 +1290,8 @@ export default function ConversationList({
     selectedKey,
     conversationByKey,
     onSelect,
+    mail,
+    openMail,
     onFolderNavigate,
   ]);
 
@@ -1359,7 +1424,8 @@ export default function ConversationList({
         onSubmit={() => {
           const first = visible[0];
           if (!searching || !first) return;
-          if (first.kind === 'assistant') openFolder('assistant');
+          if (first.kind === 'mail') openMail();
+          else if (first.kind === 'assistant') openFolder('assistant');
           else if (first.kind === 'shielded') openFolder('shielded');
           else if (first.kind === 'contact') selectContact(first.peer);
           else selectConversation(first.conversation.peer);
@@ -1397,6 +1463,22 @@ export default function ConversationList({
             className="min-h-0 flex-1 pb-1.5"
           >
             {(entry) => {
+              if (entry.kind === 'mail') {
+                return (
+                  <MailRow
+                    key={entry.key}
+                    summary={entry.summary}
+                    active={mailActive}
+                    highlighted={highlight?.key === entry.key}
+                    highlightSeq={highlight?.seq ?? 0}
+                    online={online}
+                    onOpen={openMail}
+                    onOpenInbox={handleOpenMailInbox}
+                    onSync={handleSyncMail}
+                    onMarkRead={handleMarkMailRead}
+                  />
+                );
+              }
               if (entry.kind === 'assistant') {
                 return (
                   <AssistantRow

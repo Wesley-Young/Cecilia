@@ -1,4 +1,4 @@
-import type { AlertMentionKind, MessageAlert, RequestAlert } from '@acidify/cecilia-core/model/alert';
+import type { AlertMentionKind, MailAlert, MessageAlert, RequestAlert } from '@acidify/cecilia-core/model/alert';
 import { type NotificationScene, type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
 import { type Logger, serviceToken } from '@fraqjs/kernel';
 import { Notification, type NotificationConstructorOptions } from 'electron';
@@ -114,6 +114,7 @@ export class NotificationService {
   /** Strong references to active notifications per peer/seq so click handlers survive GC and Windows can close them. */
   private readonly active = new Map<string, Map<number, Notification>>();
   private readonly activeRequests = new Map<NotificationScene, Map<string, Notification>>();
+  private readonly activeMail = new Map<string, Notification>();
   private readonly bursts = new Map<string, PendingBurst>();
   private readonly requestBursts = new Map<string, PendingRequestBurst>();
   private readonly lastNormalShownAt = new Map<string, number>();
@@ -121,11 +122,13 @@ export class NotificationService {
   private readonly lastSoundAt = new Map<string, number>();
   /** Timestamp of the most recent alert sound in any conversation. */
   private lastGlobalSoundAt = 0;
+  private lastMailSoundAt = 0;
   private readonly peerDismissGen = new Map<string, number>();
   private readonly requestDismissGen = new Map<NotificationScene, number>();
   /** Tracks `${peerKey}:${seq}` currently awaiting avatar resolution so mid-flight recalls cancel delivery. */
   private readonly inFlight = new Set<string>();
   private requestNotificationSeq = 0;
+  private mailNotificationSeq = 0;
   private generation = 0;
   private lastActiveProfileId: string | null = null;
   private disposed = false;
@@ -135,6 +138,7 @@ export class NotificationService {
   private offStatus: (() => void) | undefined;
   private offFocusChat: (() => void) | undefined;
   private offFocusNotifications: (() => void) | undefined;
+  private offFocusMail: (() => void) | undefined;
   private offPrefs: (() => void) | undefined;
 
   constructor(
@@ -167,6 +171,7 @@ export class NotificationService {
     });
     this.offFocusChat = this.window.onFocusChat((peer) => this.dismiss(peer));
     this.offFocusNotifications = this.window.onFocusNotifications((scene) => this.dismissRequests(scene));
+    this.offFocusMail = this.window.onFocusMail(() => this.dismissMail());
     this.offPrefs = this.prefs.onChange((prefs) => {
       if (!prefs.notifications.enabled) this.dismissAll();
     });
@@ -184,6 +189,14 @@ export class NotificationService {
     }
     if (event.kind === 'show-request') {
       this.enqueueRequestAlert(event.profileId, event.alert);
+      return;
+    }
+    if (event.kind === 'show-mail') {
+      this.showMailAlert(event.profileId, event.alert);
+      return;
+    }
+    if (event.kind === 'dismiss-mail') {
+      this.dismissMail();
       return;
     }
     this.enqueueAlert(event.profileId, event.alert);
@@ -626,6 +639,75 @@ export class NotificationService {
     }
   }
 
+  /** Dismisses delivered QQ Mail notifications. */
+  dismissMail() {
+    for (const notification of this.activeMail.values()) notification.close();
+    this.activeMail.clear();
+    if (process.platform === 'darwin') {
+      Notification.removeGroup('mail');
+    }
+  }
+
+  private showMailAlert(profileId: string | null, alert: MailAlert) {
+    if (!Notification.isSupported()) return;
+    const { notifications: prefs } = this.prefs.get();
+    if (!prefs.enabled || this.window.isViewingMail()) return;
+
+    const now = Date.now();
+    const playSound =
+      prefs.sound &&
+      !this.window.isFocused() &&
+      now - this.lastMailSoundAt >= normalSoundCooldownMs &&
+      now - this.lastGlobalSoundAt >= globalNormalSoundCooldownMs;
+    if (playSound) {
+      this.lastMailSoundAt = now;
+      this.lastGlobalSoundAt = now;
+    }
+
+    const sender = alert.name || alert.sender;
+    const subject = alert.subject.trim() || '（无主题）';
+    const preview = sanitizeOptionalComment(alert.preview);
+    const body = prefs.showPreview ? [subject, preview].filter(Boolean).join('\n') : '收到一封新邮件';
+    this.mailNotificationSeq += 1;
+    const notificationId = `mail-${this.mailNotificationSeq}`;
+    const notification = new Notification({
+      id: notificationId,
+      groupId: 'mail',
+      title: prefs.showPreview && sender ? `QQ 邮箱：${sender}` : 'QQ 邮箱',
+      body: process.platform === 'linux' ? escapeBodyMarkup(body) : body,
+      silent: !playSound,
+    });
+
+    while (this.activeMail.size >= 8) {
+      const oldestId = this.activeMail.keys().next().value;
+      if (oldestId === undefined) break;
+      const oldest = this.activeMail.get(oldestId);
+      this.activeMail.delete(oldestId);
+      oldest?.close();
+    }
+    this.activeMail.set(notificationId, notification);
+
+    const removeRef = () => {
+      if (this.activeMail.get(notificationId) === notification) {
+        this.activeMail.delete(notificationId);
+      }
+    };
+    notification.on('click', () => {
+      removeRef();
+      if (profileId !== null && this.accounts.getAccountsState().activeId !== profileId) return;
+      this.dismissMail();
+      this.window.openMail();
+    });
+    notification.on('close', removeRef);
+    notification.on('failed', (_event, error) => {
+      removeRef();
+      this.logger.warn(`Failed to show desktop mail notification: ${error}`);
+    });
+
+    notification.show();
+    this.window.flashAttention();
+  }
+
   /** Clears all pending bursts and dismisses every delivered notification across all conversations. */
   dismissAll() {
     this.generation += 1;
@@ -637,6 +719,7 @@ export class NotificationService {
     this.lastRequestShownAt.clear();
     this.lastSoundAt.clear();
     this.lastGlobalSoundAt = 0;
+    this.lastMailSoundAt = 0;
     this.peerDismissGen.clear();
     this.requestDismissGen.clear();
     this.inFlight.clear();
@@ -648,6 +731,8 @@ export class NotificationService {
       for (const notification of map.values()) notification.close();
     }
     this.activeRequests.clear();
+    for (const notification of this.activeMail.values()) notification.close();
+    this.activeMail.clear();
     if (process.platform === 'darwin') {
       Notification.removeAll();
     }
@@ -670,6 +755,8 @@ export class NotificationService {
     this.offFocusChat = undefined;
     this.offFocusNotifications?.();
     this.offFocusNotifications = undefined;
+    this.offFocusMail?.();
+    this.offFocusMail = undefined;
     this.offPrefs?.();
     this.offPrefs = undefined;
     this.dismissAll();

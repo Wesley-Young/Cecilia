@@ -3,7 +3,7 @@ import type { AccountStatus } from '@acidify/cecilia-model';
 import { ChatClient } from '#core/client/service.ts';
 import type { ChatContext } from '#core/context.ts';
 import { ConversationService } from '#core/conversations/service.ts';
-import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '#core/model/alert.ts';
+import type { AlertDismiss, MailAlert, MessageAlert, RequestAlert, RequestAlertDismiss } from '#core/model/alert.ts';
 import type { LoginState } from '#core/model/login.ts';
 import { peerKey } from '#core/model/peer.ts';
 
@@ -94,16 +94,22 @@ export function trackAccountAlerts(
     onDismiss: (dismiss: AlertDismiss) => void;
     onRequestAlert?: (alert: RequestAlert) => void;
     onRequestDismiss?: (dismiss: RequestAlertDismiss) => void;
+    onMailAlert?: (alert: MailAlert) => void;
+    onMailDismiss?: () => void;
   },
 ): () => void {
   const offAlert = ctx.on('store/alert', (alert) => handlers.onAlert(alert));
   const offDismiss = ctx.on('store/alert-dismiss', (dismiss) => handlers.onDismiss(dismiss));
   const offRequestAlert = ctx.on('contacts/alert', (alert) => handlers.onRequestAlert?.(alert));
   const offRequestDismiss = ctx.on('contacts/alert-dismiss', (dismiss) => handlers.onRequestDismiss?.(dismiss));
+  const offMailAlert = ctx.on('store/mail-alert', (alert) => handlers.onMailAlert?.(alert));
+  const offMailDismiss = ctx.on('store/mail-alert-dismiss', () => handlers.onMailDismiss?.());
   return () => {
     offAlert();
     offDismiss();
     offRequestAlert();
     offRequestDismiss();
+    offMailAlert();
+    offMailDismiss();
   };
 }

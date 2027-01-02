@@ -21,7 +21,7 @@ import { maxForwardMessages } from '@acidify/cecilia-core/model/segment';
 import { toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSubscription } from '@trpc/tanstack-react-query';
-import { MessageSquareDot, MessagesSquare, Settings, Upload, Users, X } from 'lucide-react';
+import { Mail, MessageSquareDot, MessagesSquare, Settings, Upload, Users, X } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import AppLogo from '@/components/AppLogo';
@@ -43,6 +43,7 @@ import { ExtensionErrorBoundary } from '@/components/ExtensionErrorBoundary';
 import { useRegisterPeerOpener } from '@/components/ExternalLinkDialog';
 import ForwardTargetDialog, { type ForwardTargetPeer } from '@/components/ForwardTargetDialog';
 import LogoutDialog from '@/components/LogoutDialog';
+import { MailPane } from '@/components/MailPane';
 import MessageList, {
   type MentionTarget,
   type MessageListHandle,
@@ -1095,11 +1096,18 @@ export default function MainView({
   }, []);
   const conversationList = useRef<ConversationListHandle>(null);
   const locateUnread = useCallback(() => conversationList.current?.locateUnread(), []);
-  const [chatSelection, setChatSelection] = useState<{ peer: Peer | undefined; direction: -1 | 0 | 1 }>(() => ({
+  const [chatSelection, setChatSelection] = useState<{
+    mail?: boolean;
+    peer?: Peer | undefined;
+    direction: -1 | 0 | 1;
+  }>(() => ({
     peer: initialChat,
     direction: 0,
   }));
+  const mailQuery = useQuery(core.mail.summary.queryOptions());
+  const mail = mailQuery.data ?? { subject: '', time: 0, unread: 0, mailboxUnread: null };
   const selectedChat = chatSelection.peer;
+  const mailActive = !!chatSelection.mail;
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   // Let the sidebar highlight paint on the first frame while the heavy ChatPane swap runs in a transition.
@@ -1130,7 +1138,7 @@ export default function MainView({
   );
   const closeChat = useCallback(() => {
     pendingDropRef.current = undefined;
-    setChatSelection((prev) => (prev.peer ? { peer: undefined, direction: 0 } : prev));
+    setChatSelection((prev) => (prev.peer || prev.mail ? { direction: 0 } : prev));
   }, []);
   const dropFilesOnChat = useCallback(
     (peer: Peer, payload: DroppedPayload) => {
@@ -1201,6 +1209,14 @@ export default function MainView({
       if (viewingNotificationScene !== null) syncViewingNotifications({ scene: null });
     };
   }, [syncViewingNotifications, viewingNotificationScene]);
+  const viewingMail = tab === 'chats' && mailActive;
+  const { mutate: syncViewingMail } = useMutation(shell.window.setViewingMail.mutationOptions());
+  useEffect(() => {
+    syncViewingMail({ viewing: viewingMail });
+    return () => {
+      if (viewingMail) syncViewingMail({ viewing: false });
+    };
+  }, [syncViewingMail, viewingMail]);
   const { mutate: refreshContactsIfStale } = useMutation(core.contacts.refresh.mutationOptions());
   const lastFocusContactCheck = useRef(0);
   const online = state.kind === 'online';
@@ -1254,7 +1270,12 @@ export default function MainView({
       ? undefined
       : () => sidebar.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(),
   );
-  useKeybindingAction('chat.close', selectedChat ? closeChat : undefined);
+  const openMail = useCallback(() => {
+    pendingDropRef.current = undefined;
+    setChatSelection({ mail: true, direction: 0 });
+    setTab('chats');
+  }, [setTab]);
+  useKeybindingAction('chat.close', selectedChat || mailActive ? closeChat : undefined);
   // The conversation list only exists on its own page; from another one, the key comes back to it first.
   const inList = (run: (list: ConversationListHandle) => void) => () => {
     if (conversationList.current) run(conversationList.current);
@@ -1287,6 +1308,7 @@ export default function MainView({
   );
   useSubscription(shell.window.openChatEvents.subscriptionOptions(undefined, { onData: openChat }));
   useSubscription(shell.window.openNotificationsEvents.subscriptionOptions(undefined, { onData: openNotifications }));
+  useSubscription(shell.window.openMailEvents.subscriptionOptions(undefined, { onData: openMail }));
   useEffect(() => subscribeForwardFailure(({ targetName }) => toast.danger(`转发给 ${targetName} 失败`)), []);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
@@ -1326,22 +1348,25 @@ export default function MainView({
     [online, notificationUnreadQuery.data],
   );
   const contactUnreadCount = notificationUnread.friend + notificationUnread.group;
-  const unreadCount = useMemo(
+  const chatUnread = useMemo(
     () => conversations.reduce((total, conversation) => (conversation.muted ? total : total + conversation.unread), 0),
     [conversations],
   );
+  const unreadCount = chatUnread + mail.unread;
   const workspaceCommandRef = useRef({
     hasActiveChat: false,
     unreadCount: 0,
     setTab,
     closeChat,
+    openMail,
     nextUnread: () => {},
   });
   workspaceCommandRef.current = {
-    hasActiveChat: tab === 'chats' && selectedChat !== undefined,
+    hasActiveChat: tab === 'chats' && (selectedChat !== undefined || mailActive),
     unreadCount,
     setTab,
     closeChat,
+    openMail,
     nextUnread: () => {
       if (conversationList.current) conversationList.current.selectNextUnread();
       else setTab('chats');
@@ -1375,6 +1400,15 @@ export default function MainView({
         icon: <Settings className="size-4" aria-hidden="true" />,
         priority: 60,
         run: () => workspaceCommandRef.current.setTab('settings'),
+      }),
+      registerCommand('cecilia.workspace', {
+        id: 'workspace.mail.open',
+        title: '打开 QQ 邮箱',
+        category: '导航',
+        keywords: ['邮箱', '邮件', 'mail', 'qq'],
+        icon: <Mail className="size-4" aria-hidden="true" />,
+        priority: 55,
+        run: () => workspaceCommandRef.current.openMail(),
       }),
       registerCommand('cecilia.workspace', {
         id: 'workspace.chat.nextUnread',
@@ -1448,7 +1482,10 @@ export default function MainView({
       : tabDirection < 0
         ? 'motion-safe:animate-slide-in-left'
         : 'motion-safe:animate-fade-in';
-  const mainPaneMotion = tab === 'chats' && current ? 'motion-safe:animate-fade-in' : 'motion-safe:animate-view-enter';
+  const mainPaneMotion =
+    tab === 'chats' && (current || activeSelection.mail)
+      ? 'motion-safe:animate-fade-in'
+      : 'motion-safe:animate-view-enter';
 
   return (
     <div className="flex h-full motion-safe:animate-fade-in">
@@ -1474,6 +1511,9 @@ export default function MainView({
                 online={online}
                 selfUin={selfUin}
                 selected={selectedChat}
+                mail={mail}
+                mailActive={mailActive}
+                onMail={openMail}
                 draftPreviews={draftPreviews}
                 promoted={promoted}
                 onSelect={selectChat}
@@ -1534,7 +1574,7 @@ export default function MainView({
       {/* Keyed by top-level pane (not peer) so switching between chats keeps the header frame & composer anchored while content glides. */}
       {!activeKeepAliveTabId && (
         <div
-          key={tab === 'chats' ? (current ? 'chat' : 'empty') : tab}
+          key={tab === 'chats' ? (current ? 'chat' : activeSelection.mail ? 'mail' : 'empty') : tab}
           className={`flex min-w-0 flex-1 ${mainPaneMotion}`}
         >
           {activeNavView ? (
@@ -1560,6 +1600,8 @@ export default function MainView({
             ) : (
               <ContactDetail selected={selectedContact?.peer} online={online} onOpenChat={openChat} />
             )
+          ) : activeSelection.mail ? (
+            <MailPane focused={windowFocused} unread={mail.unread} online={online} />
           ) : current ? (
             // Everything in it, from the draft to the message being replied to, belongs to one conversation.
             <ChatPane

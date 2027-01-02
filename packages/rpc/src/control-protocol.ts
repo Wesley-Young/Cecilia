@@ -2,7 +2,13 @@
 // Uses the same CBOR encoding and `[uint32be length][CBOR]` stream framing as Core RPC so both planes multiplex over
 // a single HTTP/2 connection.
 
-import type { AlertDismiss, MessageAlert, RequestAlert, RequestAlertDismiss } from '@acidify/cecilia-core/model/alert';
+import type {
+  AlertDismiss,
+  MailAlert,
+  MessageAlert,
+  RequestAlert,
+  RequestAlertDismiss,
+} from '@acidify/cecilia-core/model/alert';
 import type { AccountsState, AddAccountInput } from '@acidify/cecilia-core/profiles';
 import type { AccountStatus } from '@acidify/cecilia-model';
 
@@ -55,6 +61,8 @@ export type ControlStreamFrame =
   | { kind: 'alert-dismiss'; dismiss: AlertDismiss }
   | { kind: 'request-alert'; alert: RequestAlert }
   | { kind: 'request-alert-dismiss'; dismiss: RequestAlertDismiss }
+  | { kind: 'mail-alert'; alert: MailAlert }
+  | { kind: 'mail-alert-dismiss' }
   | { kind: 'ping' };
 
 export function encodeControlFrame(frame: ControlStreamFrame): Uint8Array {
