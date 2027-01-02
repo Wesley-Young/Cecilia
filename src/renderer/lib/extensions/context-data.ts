@@ -557,6 +557,7 @@ export function createMediaContext(id: string): RendererExtensionContext['media'
       return {
         data: decodeBase64Bytes(encoded.silkBase64),
         duration: encoded.duration,
+        ...(encoded.waveform ? { waveform: encoded.waveform } : {}),
       };
     },
     decodeVoice: async (silk, options) => {

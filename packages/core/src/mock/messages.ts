@@ -5,6 +5,7 @@ import { self } from './contacts.ts';
 import { mockMarketFace } from './faces.ts';
 import {
   mockImage,
+  mockRecordWaveform,
   placeholderImage,
   showcaseSunsetImage,
   showcaseSunsetVideo,
@@ -173,7 +174,7 @@ export function getMockForwardedMessages(resId: string, now: number): ForwardedM
         senderName: '拉兹',
         avatarUrl: '',
         time: now - 1760,
-        segments: [{ type: 'record', fileId: 'mock-record:5:2', duration: 5 }],
+        segments: [{ type: 'record', fileId: 'mock-record:5:2', duration: 5, waveform: mockRecordWaveform(52, 32) }],
       },
       {
         seq: 6,
@@ -658,7 +659,7 @@ export const scriptedTails: ReadonlyMap<string, readonly ScriptedTailEntry[]> = 
         senderUin: 10002,
         hour: 20,
         minute: 17,
-        segments: [{ type: 'record', fileId: 'mock-record:8:1', duration: 8 }],
+        segments: [{ type: 'record', fileId: 'mock-record:8:1', duration: 8, waveform: mockRecordWaveform(81, 40) }],
       },
       {
         offset: 3,

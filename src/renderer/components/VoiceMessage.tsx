@@ -15,7 +15,7 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
-import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ContextMenu, ContextMenuItem, type MenuPosition } from '@/components/ContextMenu';
 import {
@@ -30,6 +30,7 @@ import {
 import { voiceDuration } from '@/lib/format';
 import { core, errorMessage } from '@/lib/rpc';
 import { seekVoicePlayback, toggleVoicePlayback, useVoicePlayback } from '@/lib/voice-player';
+import { resampleWaveformBars } from '@/lib/voice-waveform';
 
 export type RecordSegment = Extract<Segment, { type: 'record' }>;
 
@@ -38,16 +39,27 @@ export interface VoiceTranscribeTarget {
   seq: number;
 }
 
-/** Width scales from half max at 1s to full max at 10s+, keeping short voices compact and long ones bounded. */
-const maxBubbleWidth = 208;
-const minBubbleWidth = maxBubbleWidth / 2;
-const maxDurationScale = 10;
+/** Width scales with a gentle decelerating curve from 1s to 30s+, giving short voices compact bars and long ones room. */
+const minBubbleWidth = 128;
+const maxBubbleWidth = 232;
+const maxDurationScale = 30;
+/** Horizontal chrome occupied by play button, gaps, padding, and time label inside the bubble. */
+const bubbleChromeWidth = 82;
+const barPitchPx = 4;
+const minWaveformBars = 10;
+const maxWaveformBars = 36;
+const waveformBarKeys = Array.from({ length: maxWaveformBars }, (_, index) => `voice-wave-${index}`);
 const keyboardSeekStepSeconds = 2;
 
 function bubbleWidth(duration: number) {
   const clamped = Math.min(maxDurationScale, Math.max(1, duration || 1));
-  const ratio = (clamped - 1) / (maxDurationScale - 1);
-  return Math.round(minBubbleWidth + (maxBubbleWidth - minBubbleWidth) * ratio);
+  const linear = (clamped - 1) / (maxDurationScale - 1);
+  const eased = 1 - (1 - linear) ** 2;
+  return Math.round(minBubbleWidth + (maxBubbleWidth - minBubbleWidth) * eased);
+}
+
+function waveformBarCount(width: number) {
+  return Math.min(maxWaveformBars, Math.max(minWaveformBars, Math.floor((width - bubbleChromeWidth) / barPitchPx)));
 }
 
 function clampRatio(value: number) {
@@ -239,7 +251,13 @@ export function VoiceMessage({
         ? `播放语音，时长 ${voiceDuration(totalDuration)}`
         : '播放语音';
 
-  const progressPercent = `${progressRatio * 100}%`;
+  const width = bubbleWidth(segment.duration);
+  const barCount = waveformBarCount(width);
+  const waveformBars = useMemo(
+    () => resampleWaveformBars(segment.waveform, barCount, segment.fileId || playbackId),
+    [segment.waveform, barCount, segment.fileId, playbackId],
+  );
+
   const buttonTone = outgoing
     ? playing
       ? 'bg-current/18 hover:bg-current/28'
@@ -248,12 +266,44 @@ export function VoiceMessage({
       ? 'bg-current/10 hover:bg-current/18'
       : 'bg-current/10 group-hover/voice:bg-current/18';
 
+  const baseBarClass = playing || paused ? 'bg-current/24' : 'bg-current/55';
+  const playedClipPath = `inset(0 ${(1 - progressRatio) * 100}% 0 0)`;
+
+  const waveformTrack = (
+    <div className="relative h-5 w-full overflow-hidden">
+      <div className="flex h-full w-full items-center justify-between gap-[2px]">
+        {waveformBars.map((heightPercent, index) => (
+          <span
+            key={waveformBarKeys[index]}
+            style={{ height: `${heightPercent}%` }}
+            className={`w-[2px] shrink-0 rounded-full ${baseBarClass}`}
+          />
+        ))}
+      </div>
+      {(playing || paused) && progressRatio > 0 && (
+        <div
+          aria-hidden="true"
+          style={{ clipPath: playedClipPath }}
+          className="pointer-events-none absolute inset-0 flex h-full w-full items-center justify-between gap-[2px]"
+        >
+          {waveformBars.map((heightPercent, index) => (
+            <span
+              key={waveformBarKeys[index]}
+              style={{ height: `${heightPercent}%` }}
+              className="w-[2px] shrink-0 rounded-full bg-current/90"
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   const body = (
     <div
       onClick={playing || !playable ? undefined : handleToggle}
       onDoubleClick={(event) => event.stopPropagation()}
-      style={{ width: bubbleWidth(segment.duration) }}
-      className={`group/voice flex max-w-full items-center gap-1.5 select-none ${playing || !playable ? '' : 'cursor-pointer'} ${
+      style={{ width }}
+      className={`group/voice flex max-w-full items-center gap-2 select-none ${playing || !playable ? '' : 'cursor-pointer'} ${
         embedded
           ? 'my-0.5 py-0.5'
           : `py-2 pr-2.5 pl-2 ring-transition ${hasMenu && menuAt ? 'ring-2 ring-focus ring-offset-1 ring-offset-background' : ''}`
@@ -296,22 +346,13 @@ export function VoiceMessage({
           onPointerUp={onTrackPointerUp}
           onPointerCancel={onTrackPointerCancel}
           onKeyDown={onSliderKeyDown}
-          className="relative flex h-6 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="relative flex h-6 min-w-0 flex-1 cursor-pointer touch-none items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
-          <div className="relative h-1 w-full rounded-full bg-current/20">
-            <div className="h-full rounded-full bg-current/85" style={{ width: progressPercent }} />
-            <div
-              aria-hidden="true"
-              style={{ left: progressPercent }}
-              className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current shadow-xs motion-safe:animate-pop"
-            />
-          </div>
+          {waveformTrack}
         </div>
       ) : (
         <div aria-hidden="true" className="relative flex h-6 min-w-0 flex-1 items-center">
-          <div className="h-1 w-full overflow-hidden rounded-full bg-current/20">
-            <div className="h-full rounded-full bg-current/85" style={{ width: progressPercent }} />
-          </div>
+          {waveformTrack}
         </div>
       )}
 

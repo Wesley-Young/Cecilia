@@ -298,6 +298,19 @@ export const mockVoiceTranscripts = [
   '声音听着没问题，音量也刚好。',
 ] as const;
 
+export function mockRecordWaveform(seed: number, count = 40): number[] {
+  let state = (Math.abs(Math.floor(seed)) * 1_103_515_245 + 12_345) >>> 0;
+  const samples: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    const noise = (state >>> 16) / 65_536;
+    const phrase = Math.max(0, Math.sin((index / count) * Math.PI * (2 + (seed % 3)) + (seed % 5) * 0.6));
+    const value = Math.round((8 + phrase * 92) * (0.55 + noise * 0.7));
+    samples.push(Math.min(135, Math.max(4, value)));
+  }
+  return samples;
+}
+
 export function mockRecord(at: number): Segment {
   const index = Math.floor(Math.abs(at) / 10) % mockRecordDurations.length;
   const duration = mockRecordDurations[index] ?? 8;
@@ -305,6 +318,7 @@ export function mockRecord(at: number): Segment {
     type: 'record',
     fileId: `mock-record:${duration}:${index}`,
     duration,
+    waveform: mockRecordWaveform(at + index * 17),
   };
 }
 

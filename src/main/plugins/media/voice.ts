@@ -42,6 +42,8 @@ export interface EncodedVoice {
   silkBase64: string;
   /** Encoded duration rounded to whole seconds (`>= 1`). */
   duration: number;
+  /** Extracted waveform amplitudes (`0..255` per sample), when available from the input audio. */
+  waveform?: number[];
 }
 
 export interface DecodedVoice {
@@ -62,6 +64,57 @@ function assertProfileId(accountId: string) {
     throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的账号标识' });
   }
   return accountId;
+}
+
+const waveformSampleCount = 50;
+const waveformMinReference = 4096;
+const waveformTargetPeak = 135;
+
+/** Locates the raw PCM `data` chunk payload inside a standard RIFF/WAVE buffer. */
+function extractWavPcmData(wav: Uint8Array): Uint8Array | undefined {
+  if (wav.byteLength < 12) return undefined;
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  if (view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) return undefined;
+  let offset = 12;
+  while (offset + 8 <= wav.byteLength) {
+    const chunkId = view.getUint32(offset, false);
+    const chunkSize = view.getUint32(offset + 4, true);
+    const dataStart = offset + 8;
+    if (chunkId === 0x64617461) {
+      const dataEnd = Math.min(wav.byteLength, dataStart + chunkSize);
+      return dataEnd > dataStart ? wav.subarray(dataStart, dataEnd) : undefined;
+    }
+    offset = dataStart + chunkSize + (chunkSize & 1);
+  }
+  return undefined;
+}
+
+/**
+ * Computes QQ voice waveform amplitudes (`0..255`) from signed 16-bit little-endian mono PCM.
+ * Scales peak RMS to `135` (~89.8% under QQ's cubic ease-out curve `1 - (1 - v/255)^3`) to stay below QQ desktop's
+ * `> 0.9` synthetic sine-jitter threshold while keeping quiet recordings from amplifying background noise.
+ */
+function extractPcmWaveform(pcmS16Le: Uint8Array): number[] | undefined {
+  const totalSamples = Math.floor(pcmS16Le.byteLength / 2);
+  if (totalSamples <= 0) return undefined;
+  const bucketCount = Math.min(waveformSampleCount, totalSamples);
+  const view = new DataView(pcmS16Le.buffer, pcmS16Le.byteOffset, totalSamples * 2);
+  const rmsValues = new Float64Array(bucketCount);
+  let maxRms = 0;
+  for (let bucket = 0; bucket < bucketCount; bucket += 1) {
+    const start = Math.floor((bucket * totalSamples) / bucketCount);
+    const end = Math.max(start + 1, Math.floor(((bucket + 1) * totalSamples) / bucketCount));
+    let sumSquares = 0;
+    for (let i = start; i < end; i += 1) {
+      const sample = view.getInt16(i * 2, true);
+      sumSquares += sample * sample;
+    }
+    const rms = Math.sqrt(sumSquares / (end - start));
+    rmsValues[bucket] = rms;
+    if (rms > maxRms) maxRms = rms;
+  }
+  const reference = Math.max(maxRms, waveformMinReference);
+  return Array.from(rmsValues, (rms) => Math.min(255, Math.max(0, Math.round((rms / reference) * waveformTargetPeak))));
 }
 
 /** Wraps signed 16-bit little-endian mono PCM samples in a standard 44-byte RIFF/WAVE header. */
@@ -265,6 +318,7 @@ export class VoiceCache {
     }
 
     let sampleRate: number;
+    let pcmForWaveform: Uint8Array | undefined;
     if (options.format === 'wav') {
       if (!isWav(input)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: '无效的 WAV 音频文件' });
@@ -282,6 +336,7 @@ export class VoiceCache {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `不支持的采样率：${fmt.sampleRate} Hz` });
       }
       sampleRate = 0;
+      pcmForWaveform = extractWavPcmData(input);
     } else {
       if (!isSupportedSampleRate(options.sampleRate)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: '不支持的采样率' });
@@ -294,6 +349,7 @@ export class VoiceCache {
         throw new TRPCError({ code: 'BAD_REQUEST', message: '说话时间太短' });
       }
       sampleRate = options.sampleRate;
+      pcmForWaveform = input;
     }
 
     try {
@@ -305,7 +361,8 @@ export class VoiceCache {
         throw new TRPCError({ code: 'BAD_REQUEST', message: '语音不能超过 10 MB' });
       }
       const duration = Math.max(1, Math.round(encoded.duration / 1000));
-      return { data: encoded.data, duration };
+      const waveform = pcmForWaveform ? extractPcmWaveform(pcmForWaveform) : undefined;
+      return { data: encoded.data, duration, ...(waveform ? { waveform } : {}) };
     } catch (error) {
       if (error instanceof TRPCError) throw error;
       this.logger.warn('Cannot encode audio to SILK V3 voice stream', error);
@@ -322,6 +379,7 @@ export class VoiceCache {
     return {
       silkBase64: Buffer.from(encoded.data.buffer, encoded.data.byteOffset, encoded.data.byteLength).toString('base64'),
       duration: encoded.duration,
+      ...(encoded.waveform ? { waveform: [...encoded.waveform] } : {}),
     };
   }
 

@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 import { errorMessage, shellClient } from '@/lib/rpc';
 import { stopVoicePlayback } from '@/lib/voice-player';
+import { extractPcmWaveform } from '@/lib/voice-waveform';
 
 /** Target sample rate matching QQ's standard 24 kHz SILK V3 voice streams. */
 const targetSampleRate = 24_000;
@@ -27,6 +28,8 @@ export interface VoiceRecorderSnapshot {
   levels: readonly number[];
   /** Object URL for local preview playback in `'ready'` state; null otherwise. */
   previewUrl: string | null;
+  /** Extracted waveform amplitudes (`0..255`) for the recorded audio in `'ready'` state. */
+  previewWaveform: readonly number[];
   /** User-facing error message when `phase === 'error'`. */
   error: string | null;
   /** True when the OS provides a direct microphone privacy settings screen. */
@@ -39,6 +42,7 @@ export interface VoiceSendHandler {
 }
 
 const emptyLevels: readonly number[] = Array.from({ length: voiceMeterBarCount }, () => 0);
+const emptyPreviewWaveform: readonly number[] = [];
 
 const idleSnapshot: VoiceRecorderSnapshot = {
   phase: 'idle',
@@ -47,6 +51,7 @@ const idleSnapshot: VoiceRecorderSnapshot = {
   reachedLimit: false,
   levels: emptyLevels,
   previewUrl: null,
+  previewWaveform: emptyPreviewWaveform,
   error: null,
   canOpenSettings: false,
 };
@@ -340,6 +345,7 @@ export async function startVoiceRecording(peer: Peer): Promise<void> {
     reachedLimit: false,
     levels: emptyLevels,
     previewUrl: null,
+    previewWaveform: emptyPreviewWaveform,
     error: null,
     canOpenSettings: false,
   });
@@ -357,6 +363,7 @@ export async function startVoiceRecording(peer: Peer): Promise<void> {
         reachedLimit: false,
         levels: emptyLevels,
         previewUrl: null,
+        previewWaveform: emptyPreviewWaveform,
         error:
           access.status === 'restricted'
             ? '系统限制了麦克风访问，无法录制语音'
@@ -374,6 +381,7 @@ export async function startVoiceRecording(peer: Peer): Promise<void> {
       reachedLimit: false,
       levels: emptyLevels,
       previewUrl: null,
+      previewWaveform: emptyPreviewWaveform,
       error: errorMessage(error),
       canOpenSettings: false,
     });
@@ -389,6 +397,7 @@ export async function startVoiceRecording(peer: Peer): Promise<void> {
       reachedLimit: false,
       levels: emptyLevels,
       previewUrl: null,
+      previewWaveform: emptyPreviewWaveform,
       error: '当前环境不支持麦克风录音',
       canOpenSettings: false,
     });
@@ -415,6 +424,7 @@ export async function startVoiceRecording(peer: Peer): Promise<void> {
       reachedLimit: false,
       levels: emptyLevels,
       previewUrl: null,
+      previewWaveform: emptyPreviewWaveform,
       error: described.message,
       canOpenSettings: described.canOpenSettings,
     });
@@ -457,6 +467,7 @@ export async function startVoiceRecording(peer: Peer): Promise<void> {
         reachedLimit: false,
         levels: emptyLevels,
         previewUrl: null,
+        previewWaveform: emptyPreviewWaveform,
         error: '录音过程中发生错误，请重试',
         canOpenSettings: false,
       });
@@ -470,6 +481,7 @@ export async function startVoiceRecording(peer: Peer): Promise<void> {
       reachedLimit: false,
       levels: emptyLevels,
       previewUrl: null,
+      previewWaveform: emptyPreviewWaveform,
       error: null,
       canOpenSettings: false,
     });
@@ -489,6 +501,7 @@ export async function startVoiceRecording(peer: Peer): Promise<void> {
       reachedLimit: false,
       levels: emptyLevels,
       previewUrl: null,
+      previewWaveform: emptyPreviewWaveform,
       error: errorMessage(error),
       canOpenSettings: false,
     });
@@ -516,6 +529,7 @@ export async function stopVoiceRecording(reachedLimit = false): Promise<void> {
       reachedLimit: false,
       levels: emptyLevels,
       previewUrl: null,
+      previewWaveform: emptyPreviewWaveform,
       error: '说话时间太短',
       canOpenSettings: false,
     });
@@ -540,6 +554,7 @@ export async function stopVoiceRecording(reachedLimit = false): Promise<void> {
       reachedLimit: false,
       levels: emptyLevels,
       previewUrl: null,
+      previewWaveform: emptyPreviewWaveform,
       error: errorMessage(error),
       canOpenSettings: false,
     });
@@ -554,6 +569,7 @@ export async function stopVoiceRecording(reachedLimit = false): Promise<void> {
   // avoiding Chromium's unindexed MediaRecorder WebM (`duration === Infinity`) quirks.
   const previewBlob = new Blob([encodeWav(pcm, targetSampleRate)], { type: 'audio/wav' });
   const previewUrl = URL.createObjectURL(previewBlob);
+  const previewWaveform = extractPcmWaveform(pcm);
   emit({
     phase: 'ready',
     peer: targetPeer,
@@ -561,6 +577,7 @@ export async function stopVoiceRecording(reachedLimit = false): Promise<void> {
     reachedLimit,
     levels: emptyLevels,
     previewUrl,
+    previewWaveform,
     error: null,
     canOpenSettings: false,
   });
@@ -596,6 +613,7 @@ export async function sendVoiceRecording(): Promise<void> {
         reachedLimit: false,
         levels: emptyLevels,
         previewUrl: null,
+        previewWaveform: emptyPreviewWaveform,
         error: '说话时间太短',
         canOpenSettings: false,
       });
@@ -613,6 +631,7 @@ export async function sendVoiceRecording(): Promise<void> {
   }
 
   const prevPreviewUrl = snapshot.previewUrl;
+  const prevPreviewWaveform = snapshot.previewWaveform;
   emit({
     ...snapshot,
     phase: 'encoding',
@@ -631,12 +650,25 @@ export async function sendVoiceRecording(): Promise<void> {
     if (token !== generation) return;
     const silkBytes = base64ToBytes(encoded.silkBase64);
     const finalDuration = Math.min(maxRecordDuration, Math.max(1, encoded.duration || durationSec));
+    const waveform =
+      encoded.waveform && encoded.waveform.length > 0
+        ? encoded.waveform
+        : prevPreviewWaveform.length > 0
+          ? [...prevPreviewWaveform]
+          : undefined;
 
     revokePreviewUrl(prevPreviewUrl);
     resetRecorderInternals(true);
     emit(idleSnapshot);
 
-    await handler.send([{ type: 'record', data: silkBytes, duration: finalDuration }]);
+    await handler.send([
+      {
+        type: 'record',
+        data: silkBytes,
+        duration: finalDuration,
+        ...(waveform ? { waveform } : {}),
+      },
+    ]);
     handler.focus?.();
   } catch (error) {
     if (token !== generation) return;
@@ -647,6 +679,7 @@ export async function sendVoiceRecording(): Promise<void> {
       reachedLimit: snapshot.reachedLimit,
       levels: emptyLevels,
       previewUrl: prevPreviewUrl,
+      previewWaveform: prevPreviewWaveform,
       error: errorMessage(error),
       canOpenSettings: false,
     });

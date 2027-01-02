@@ -40,6 +40,7 @@ const ntBaseElementFields = {
   picLocalPath: ProtoField(45812, 'string', 'optional'),
   picSummary: ProtoField(45815, 'string', 'optional'),
   pttDurationSec: ProtoField(45906, 'uint32', 'optional'),
+  pttWaveform: ProtoField(45925, 'bytes', 'optional'),
   // Face (type 6)
   faceIndex: ProtoField(47601, 'uint32', 'optional'),
   faceText: ProtoField(47602, 'string', 'optional'),

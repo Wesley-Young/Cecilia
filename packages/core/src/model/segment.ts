@@ -12,6 +12,7 @@ import {
   maxMessageTextLength,
   maxRecordDuration,
   maxRecordSize,
+  maxRecordWaveformSamples,
   type NoticeSegment,
   type NudgeSegment,
   type OutgoingContentSegment,
@@ -38,6 +39,7 @@ export {
   maxMessageTextLength,
   maxRecordDuration,
   maxRecordSize,
+  maxRecordWaveformSamples,
   type NoticeSegment,
   type NudgeSegment,
   type OutgoingContentSegment,
@@ -716,7 +718,14 @@ export function toLocalSegments(segments: readonly OutgoingSegment[]): Segment[]
         // Showing it needs a file the store saves first.
         return [];
       case 'record':
-        return [{ type: 'record', fileId: '', duration: segment.duration }];
+        return [
+          {
+            type: 'record',
+            fileId: '',
+            duration: segment.duration,
+            ...(segment.waveform && segment.waveform.length > 0 ? { waveform: [...segment.waveform] } : {}),
+          },
+        ];
       case 'video':
         return [
           {

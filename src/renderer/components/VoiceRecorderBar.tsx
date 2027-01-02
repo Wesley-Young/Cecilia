@@ -2,7 +2,7 @@ import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
 import { maxRecordDuration } from '@acidify/cecilia-core/model/segment';
 import { Button, Spinner } from '@heroui/react';
 import { ArrowUp, Pause, Play, RotateCcw, Settings, Square, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { voiceDuration } from '@/lib/format';
 import { useReducedMotion } from '@/lib/media';
@@ -16,11 +16,14 @@ import {
   useVoiceRecorder,
   voiceMeterBarCount,
 } from '@/lib/voice-recorder';
+import { resampleWaveformBars } from '@/lib/voice-waveform';
 
 /** Threshold (seconds remaining) at which the countdown warning shifts to the warning tone. */
 const warningRemainingSeconds = 10;
+const previewWaveformBarCount = 36;
 
 const meterBarKeys = Array.from({ length: voiceMeterBarCount }, (_, index) => `voice-meter-${index}`);
+const previewBarKeys = Array.from({ length: previewWaveformBarCount }, (_, index) => `voice-preview-${index}`);
 
 function formatBarHeight(level: number, reducedMotion: boolean) {
   if (reducedMotion) return '40%';
@@ -207,6 +210,22 @@ export function VoiceRecorderBar({ peer, online }: { peer: Peer; online: boolean
   const effectivePreviewDuration = previewDuration > 0 ? previewDuration : recorder.duration;
   const previewProgress =
     effectivePreviewDuration > 0 ? Math.min(1, Math.max(0, previewTime / effectivePreviewDuration)) : 0;
+  const previewBars = useMemo(
+    () => resampleWaveformBars(recorder.previewWaveform, previewWaveformBarCount, recorder.previewUrl ?? 'preview'),
+    [recorder.previewWaveform, recorder.previewUrl],
+  );
+  const previewClipPath = `inset(0 ${(1 - previewProgress) * 100}% 0 0)`;
+
+  const handlePreviewSeek = (event: PointerEvent<HTMLDivElement>) => {
+    const audio = audioRef.current;
+    if (!audio || effectivePreviewDuration <= 0 || event.button !== 0) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    const target = ratio * effectivePreviewDuration;
+    audio.currentTime = target;
+    setPreviewTime(target);
+  };
 
   return (
     <div inert={!open} data-open={open} className="collapsible-row">
@@ -311,8 +330,34 @@ export function VoiceRecorderBar({ peer, online }: { peer: Peer; online: boolean
                   )}
                 </Button>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-default">
-                    <div className="h-full rounded-full bg-accent" style={{ width: `${previewProgress * 100}%` }} />
+                  <div
+                    aria-hidden="true"
+                    onPointerDown={handlePreviewSeek}
+                    className="relative flex h-5 w-full cursor-pointer items-center"
+                  >
+                    <div className="flex h-full w-full items-center justify-between gap-[2px]">
+                      {previewBars.map((heightPercent, index) => (
+                        <span
+                          key={previewBarKeys[index]}
+                          style={{ height: `${heightPercent}%` }}
+                          className="min-w-[2px] flex-1 rounded-full bg-foreground/20"
+                        />
+                      ))}
+                    </div>
+                    {previewProgress > 0 && (
+                      <div
+                        style={{ clipPath: previewClipPath }}
+                        className="pointer-events-none absolute inset-0 flex h-full w-full items-center justify-between gap-[2px]"
+                      >
+                        {previewBars.map((heightPercent, index) => (
+                          <span
+                            key={previewBarKeys[index]}
+                            style={{ height: `${heightPercent}%` }}
+                            className="min-w-[2px] flex-1 rounded-full bg-accent"
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
                   {recorder.reachedLimit && (
                     <span className="truncate text-[11px] text-muted">已达最长时长 {maxRecordDuration} 秒</span>

@@ -78,6 +78,7 @@ export class RecordTransfer {
       type: 'record',
       fileId: `${localRecord}${name}`,
       duration: Math.max(1, Math.round(segment.duration)),
+      ...(segment.waveform && segment.waveform.length > 0 ? { waveform: [...segment.waveform] } : {}),
     };
   }
 
@@ -104,6 +105,7 @@ export class RecordTransfer {
       type: 'record',
       data,
       duration: Math.max(1, Math.round(segment.duration)),
+      ...(segment.waveform && segment.waveform.length > 0 ? { waveform: [...segment.waveform] } : {}),
     };
   }
 

@@ -292,7 +292,7 @@ export type Segment =
       segments: Segment[];
     }
   | { type: 'image'; fileId: string; width: number; height: number; summary: string; subType?: ImageSubType }
-  | { type: 'record'; fileId: string; duration: number }
+  | { type: 'record'; fileId: string; duration: number; waveform?: number[] }
   | { type: 'video'; fileId: string; thumbFileId?: string; duration: number; width: number; height: number }
   | { type: 'file'; fileId: string; name: string; size: number; hash: string | null }
   | { type: 'forward'; resId: string; title: string; preview: string[]; summary: string }
@@ -747,10 +747,15 @@ export type OutgoingContentSegment =
       data: Uint8Array;
       /** Voice duration in whole seconds (`>= 1`). */
       duration: number;
+      /** Optional waveform amplitudes (`0..255` per sample). */
+      waveform?: number[];
     };
 
 /** The largest voice record that can be sent or re-uploaded, in bytes. */
 export const maxRecordSize = 10 * 1024 * 1024;
+
+/** Maximum number of waveform amplitude samples carried by a voice record segment. */
+export const maxRecordWaveformSamples = 512;
 
 /** Maximum recorded voice duration supported by the composer, in seconds. */
 export const maxRecordDuration = 60;

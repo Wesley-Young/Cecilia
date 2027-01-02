@@ -77,6 +77,7 @@ export {
   maxMessageTextLength,
   maxRecordDuration,
   maxRecordSize,
+  maxRecordWaveformSamples,
   memberName,
   type NoticeSegment,
   type NudgeSegment,
@@ -168,6 +169,8 @@ export interface VoiceEncodeResult {
   readonly data: Uint8Array;
   /** Duration rounded to whole seconds (`>= 1`). */
   readonly duration: number;
+  /** Extracted waveform amplitudes (`0..255` per sample), when available from the input audio. */
+  readonly waveform?: readonly number[];
 }
 
 /** Output container/sample format for `ctx.media.decodeVoice`. */

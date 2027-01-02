@@ -661,10 +661,13 @@ function mapSingleElement(
           ctx.mediaJobs.set(`voice:${fileId}`, { kind: 'voice', fileId, srcPath });
         }
       }
+      const waveform =
+        element.pttWaveform && element.pttWaveform.byteLength > 0 ? Array.from(element.pttWaveform) : undefined;
       return {
         type: 'record',
         fileId,
         duration: element.pttDurationSec ?? 0,
+        ...(waveform ? { waveform } : {}),
       };
     }
     case 5: {

@@ -839,7 +839,14 @@ export class MockClient extends ChatClient {
         }
         case 'record': {
           const fileId = `data:audio/silk;base64,${Buffer.from(segment.data).toString('base64')}`;
-          return [{ type: 'record', fileId, duration: segment.duration }];
+          return [
+            {
+              type: 'record',
+              fileId,
+              duration: segment.duration,
+              ...(segment.waveform && segment.waveform.length > 0 ? { waveform: [...segment.waveform] } : {}),
+            },
+          ];
         }
         case 'video': {
           const data = segment.data ?? new Uint8Array(0);

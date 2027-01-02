@@ -14,6 +14,7 @@ import {
   maxImageSummaryLength,
   maxMessageTextLength,
   maxRecordSize,
+  maxRecordWaveformSamples,
   type OutgoingContentSegment,
   type OutgoingSegment,
 } from '@acidify/cecilia-core/model/segment';
@@ -57,6 +58,7 @@ const contentInput = z
           .refine((data) => data.byteLength > 0, '无效的语音数据')
           .refine((data) => data.byteLength <= maxRecordSize, '语音不能超过 10 MB'),
         duration: z.number().int().positive(),
+        waveform: z.array(z.number().int().min(0).max(255)).min(1).max(maxRecordWaveformSamples).optional(),
       }),
     ]),
   )

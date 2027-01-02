@@ -438,7 +438,12 @@ function createForwardSegmentResolver(deps: ForwardResolveDeps, quoteContext?: Q
                 label: '语音',
               });
             });
-            return { type: 'record', data, duration: Math.max(1, Math.round(segment.duration || 1)) };
+            return {
+              type: 'record',
+              data,
+              duration: Math.max(1, Math.round(segment.duration || 1)),
+              ...(segment.waveform && segment.waveform.length > 0 ? { waveform: [...segment.waveform] } : {}),
+            };
           }
           case 'video': {
             const [data, thumb] = await Promise.all([

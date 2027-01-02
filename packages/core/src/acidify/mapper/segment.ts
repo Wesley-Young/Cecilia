@@ -132,6 +132,7 @@ export function toOutgoingSegments(
           type: 'record',
           rawSilk: fromBytesMediaSource(segment.data),
           duration: BigInt(Math.max(1, Math.round(segment.duration))),
+          ...(segment.waveform && segment.waveform.length > 0 ? { waveform: [...segment.waveform] } : {}),
         };
       case 'video': {
         let raw: MediaSource;
@@ -226,7 +227,13 @@ function toSegment(segment: IncomingSegment): Segment {
     };
   }
   if (segment instanceof IncomingSegmentRecord) {
-    return { type: 'record', fileId: segment.fileId, duration: segment.duration };
+    const waveform = segment.waveform.length > 0 ? [...segment.waveform] : undefined;
+    return {
+      type: 'record',
+      fileId: segment.fileId,
+      duration: segment.duration,
+      ...(waveform ? { waveform } : {}),
+    };
   }
   if (segment instanceof IncomingSegmentVideo) {
     return {
