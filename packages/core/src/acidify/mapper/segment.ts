@@ -33,7 +33,7 @@ import {
 } from '#core/model/segment.ts';
 import { normalizeRemoteImageUrl } from './common.ts';
 
-function fromImageFormat(format: Format): ImageFormat {
+export function fromImageFormat(format: Format): ImageFormat {
   const formats = {
     png: ImageFormat.PNG,
     jpeg: ImageFormat.JPEG,

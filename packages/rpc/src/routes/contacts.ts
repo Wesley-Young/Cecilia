@@ -3,11 +3,13 @@ import {
   groupMsgMasks,
   isValidMuteDuration,
   maxFriendCategoryNameLength,
+  maxGroupAnnouncementLength,
   maxGroupCategoryNameLength,
   maxMemberTitleBytes,
   maxServerCategoryId,
   utf8ByteLength,
 } from '@acidify/cecilia-core/model/contact';
+import { imageFormats, maxImageSize } from '@acidify/cecilia-core/model/segment';
 import { z } from 'zod';
 
 import { publicProcedure } from '../procedures.ts';
@@ -25,6 +27,29 @@ const groupCategoryName = z
   .trim()
   .min(1, '分组名称不能为空')
   .max(maxGroupCategoryNameLength, `分组名称不能超过 ${maxGroupCategoryNameLength} 个字符`);
+const announcementId = z.string().trim().min(1, '无效的群公告').max(256, '无效的群公告');
+const announcementContent = z
+  .string()
+  .trim()
+  .min(1, '公告内容不能为空')
+  .max(maxGroupAnnouncementLength, `公告内容不能超过 ${maxGroupAnnouncementLength} 个字`);
+const announcementImageData = z
+  .custom<Uint8Array>((value): value is Uint8Array => value instanceof Uint8Array, '无效的图片数据')
+  .refine((data) => data.byteLength > 0, '图片数据不能为空')
+  .refine((data) => data.byteLength <= maxImageSize, '公告图片不能超过 30 MB');
+const announcementImageUpload = z.object({
+  data: announcementImageData,
+  format: z.enum(imageFormats).optional(),
+});
+const editAnnouncementImage = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('keep') }),
+  z.object({ kind: z.literal('none') }),
+  z.object({
+    kind: z.literal('upload'),
+    data: announcementImageData,
+    format: z.enum(imageFormats).optional(),
+  }),
+]);
 
 export function contactRoutes(contacts: ContactService) {
   return {
@@ -112,6 +137,57 @@ export function contactRoutes(contacts: ContactService) {
     announcements: publicProcedure
       .input(z.object({ group: uin }))
       .query(({ input }) => contacts.announcementsOf(input.group)),
+    /** Publishes a new announcement in a group (owner/admin only). */
+    createAnnouncement: publicProcedure
+      .input(
+        z.object({
+          group: uin,
+          content: announcementContent,
+          image: announcementImageUpload.optional(),
+          isPinned: z.boolean().optional(),
+          confirmRequired: z.boolean().optional(),
+          showTipWindow: z.boolean().optional(),
+          showEditCard: z.boolean().optional(),
+        }),
+      )
+      .mutation(({ input }) =>
+        contacts.createAnnouncement(input.group, {
+          content: input.content,
+          ...(input.image ? { image: input.image } : {}),
+          ...(input.isPinned !== undefined ? { isPinned: input.isPinned } : {}),
+          ...(input.confirmRequired !== undefined ? { confirmRequired: input.confirmRequired } : {}),
+          ...(input.showTipWindow !== undefined ? { showTipWindow: input.showTipWindow } : {}),
+          ...(input.showEditCard !== undefined ? { showEditCard: input.showEditCard } : {}),
+        }),
+      ),
+    /** Edits an existing group announcement by deleting the original and publishing a replacement (owner/admin only). */
+    editAnnouncement: publicProcedure
+      .input(
+        z.object({
+          group: uin,
+          announcementId,
+          content: announcementContent,
+          image: editAnnouncementImage,
+          isPinned: z.boolean().optional(),
+          confirmRequired: z.boolean().optional(),
+          showTipWindow: z.boolean().optional(),
+          showEditCard: z.boolean().optional(),
+        }),
+      )
+      .mutation(({ input }) =>
+        contacts.editAnnouncement(input.group, input.announcementId, {
+          content: input.content,
+          image: input.image,
+          ...(input.isPinned !== undefined ? { isPinned: input.isPinned } : {}),
+          ...(input.confirmRequired !== undefined ? { confirmRequired: input.confirmRequired } : {}),
+          ...(input.showTipWindow !== undefined ? { showTipWindow: input.showTipWindow } : {}),
+          ...(input.showEditCard !== undefined ? { showEditCard: input.showEditCard } : {}),
+        }),
+      ),
+    /** Permanently deletes one published group announcement (owner/admin only). */
+    deleteAnnouncement: publicProcedure
+      .input(z.object({ group: uin, announcementId }))
+      .mutation(({ input }) => contacts.deleteAnnouncement(input.group, input.announcementId)),
     /** Unread counts of unseen actionable friend and group requests. */
     notificationUnread: publicProcedure.query(() => contacts.notificationUnreadCounts()),
     /** Marks regular friend or group notifications as seen up to the latest loaded entry. */

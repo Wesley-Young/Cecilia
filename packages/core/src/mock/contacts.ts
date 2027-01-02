@@ -331,6 +331,8 @@ export function getMockGroupAnnouncements(group: number, now: number): GroupAnno
       isPinned: true,
       confirmRequired: true,
       showToNewMember: true,
+      showEditCard: false,
+      showTipWindow: true,
     },
     {
       id: 'mock-announce-2',
@@ -342,6 +344,8 @@ export function getMockGroupAnnouncements(group: number, now: number): GroupAnno
       isPinned: false,
       confirmRequired: false,
       showToNewMember: true,
+      showEditCard: false,
+      showTipWindow: true,
     },
     {
       id: 'mock-announce-3',
@@ -352,6 +356,8 @@ export function getMockGroupAnnouncements(group: number, now: number): GroupAnno
       isPinned: false,
       confirmRequired: false,
       showToNewMember: false,
+      showEditCard: false,
+      showTipWindow: false,
     },
     {
       id: 'mock-announce-4',
@@ -362,6 +368,8 @@ export function getMockGroupAnnouncements(group: number, now: number): GroupAnno
       isPinned: false,
       confirmRequired: false,
       showToNewMember: true,
+      showEditCard: true,
+      showTipWindow: true,
     },
   ];
 }

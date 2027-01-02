@@ -23,10 +23,12 @@ import type {
   FriendCategory,
   Group,
   GroupAnnouncement,
+  GroupAnnouncementImageInput,
   GroupMember,
   GroupMemberLevelInfo,
   GroupMsgMask,
   SelfInfo,
+  SendGroupAnnouncementInput,
   UserProfile,
 } from '#core/model/contact.ts';
 import type { GroupEssencePage } from '#core/model/essence.ts';
@@ -205,6 +207,12 @@ export abstract class ChatClient {
   abstract getGroupMembers(group: number): Promise<GroupMember[]>;
   abstract getGroupMemberLevelInfo(group: number): Promise<GroupMemberLevelInfo>;
   abstract getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]>;
+  /** Resolves an existing announcement's image URL into a re-uploadable image input before editing. */
+  abstract prepareGroupAnnouncementImage(url: string): Promise<GroupAnnouncementImageInput>;
+  /** Publishes a new group announcement and returns its server-assigned announcement ID. */
+  abstract sendGroupAnnouncement(group: number, input: SendGroupAnnouncementInput): Promise<string>;
+  /** Permanently deletes one published group announcement. */
+  abstract deleteGroupAnnouncement(group: number, announcementId: string): Promise<void>;
   /** Recent friend request notifications, newest first. */
   abstract getFriendRequests(isFiltered?: boolean, limit?: number): Promise<FriendNotification[]>;
   /** Accepts or rejects a pending friend request; filtered requests only support accepting. */

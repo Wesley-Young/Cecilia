@@ -5,12 +5,18 @@ import type { ChatContext } from '#core/context.ts';
 import { AppError } from '#core/errors.ts';
 import type { RequestAlert } from '#core/model/alert.ts';
 import {
+  type CreateGroupAnnouncementInput,
+  canManageGroupAnnouncements,
   canMuteMember,
+  type EditGroupAnnouncementInput,
+  type EditGroupAnnouncementResult,
   type Friend,
   type FriendCategory,
   friendName,
   type Group,
   type GroupAnnouncement,
+  type GroupAnnouncementImageInput,
+  type GroupAnnouncementImageUpload,
   type GroupCategoriesState,
   type GroupMember,
   type GroupMemberLevelInfo,
@@ -24,6 +30,7 @@ import {
   isValidMuteDuration,
   type MemberRole,
   maxFriendCategoryNameLength,
+  maxGroupAnnouncementLength,
   maxMemberTitleBytes,
   memberName,
   robotCategoryId,
@@ -47,6 +54,7 @@ import {
   type NotificationUnreadCounts,
 } from '#core/model/notification.ts';
 import { datalineNameOf, type NotificationScene, type Peer } from '#core/model/peer.ts';
+import { maxImageSize, sniffImageFormat } from '#core/model/segment.ts';
 import type { SettingsStore } from '#core/settings/service.ts';
 import { GroupCategoryStore } from './group-categories.ts';
 
@@ -1201,12 +1209,134 @@ export class ContactService {
           isPinned: existing.isPinned || item.isPinned,
           confirmRequired: existing.confirmRequired || item.confirmRequired,
           showToNewMember: existing.showToNewMember || item.showToNewMember,
+          showEditCard: existing.showEditCard || item.showEditCard,
+          showTipWindow: existing.showTipWindow || item.showTipWindow,
         });
       } else {
         byId.set(item.id, item);
       }
     }
     return [...byId.values(), ...unnamed].sort((a, b) => Number(b.isPinned) - Number(a.isPinned) || b.time - a.time);
+  }
+
+  private assertCanManageAnnouncements(group: number) {
+    if (this.client.loginState.kind !== 'online') {
+      throw new AppError('precondition_failed', '尚未登录');
+    }
+    const selfUin = this.client.self?.uin;
+    const me = selfUin === undefined ? undefined : this.members.get(group)?.get(selfUin);
+    if (me && !canManageGroupAnnouncements(me)) {
+      throw new AppError('forbidden', '只有群主和管理员才能管理群公告');
+    }
+  }
+
+  private normalizeAnnouncementContent(content: string) {
+    const trimmed = content.trim();
+    if (!trimmed) throw new AppError('bad_request', '公告内容不能为空');
+    if (trimmed.length > maxGroupAnnouncementLength) {
+      throw new AppError('bad_request', `公告内容不能超过 ${maxGroupAnnouncementLength} 个字`);
+    }
+    return trimmed;
+  }
+
+  private resolveUploadedAnnouncementImage(upload: GroupAnnouncementImageUpload): GroupAnnouncementImageInput {
+    if (upload.data.byteLength === 0) throw new AppError('bad_request', '无效的图片');
+    if (upload.data.byteLength > maxImageSize) throw new AppError('bad_request', '公告图片不能超过 30 MB');
+    const format = sniffImageFormat(upload.data) ?? upload.format;
+    if (!format) throw new AppError('bad_request', '不支持这种图片格式');
+    return { kind: 'bytes', data: upload.data, format };
+  }
+
+  /** Refreshes the cached group announcement preview after a create/edit/delete and notifies listeners. */
+  private async syncAnnouncementsAfterMutation(group: number, fallbackPreview?: string) {
+    let preview = fallbackPreview;
+    try {
+      const latest = await this.announcementsOf(group);
+      preview = latest[0]?.content ?? '';
+    } catch (error) {
+      this.ctx.logger.warn(`Cannot refresh announcements after mutation in group ${group}`, error);
+    }
+    if (preview !== undefined) {
+      const current = this.groups.get(group);
+      if (current && current.announcement !== preview) {
+        const next = { ...current, announcement: preview };
+        this.groups.set(group, next);
+        this.ctx.emit('contacts/group', next);
+      }
+    }
+    this.ctx.emit('contacts/announcements', { group });
+  }
+
+  /** Publishes a new group announcement and returns its server-assigned ID. */
+  async createAnnouncement(group: number, input: CreateGroupAnnouncementInput): Promise<{ id: string }> {
+    this.assertCanManageAnnouncements(group);
+    const content = this.normalizeAnnouncementContent(input.content);
+    const image = input.image ? this.resolveUploadedAnnouncementImage(input.image) : undefined;
+    const id = await this.client.sendGroupAnnouncement(group, {
+      content,
+      ...(image ? { image } : {}),
+      isPinned: input.isPinned ?? false,
+      confirmRequired: input.confirmRequired ?? true,
+      showTipWindow: input.showTipWindow ?? true,
+      showEditCard: input.showEditCard ?? false,
+    });
+    await this.syncAnnouncementsAfterMutation(group, content);
+    return { id };
+  }
+
+  /**
+   * Edits a group announcement by deleting the original and publishing a replacement. All inputs and any kept image
+   * are validated/downloaded before deleting so pre-flight failures never remove the original announcement.
+   */
+  async editAnnouncement(
+    group: number,
+    announcementId: string,
+    input: EditGroupAnnouncementInput,
+  ): Promise<EditGroupAnnouncementResult> {
+    this.assertCanManageAnnouncements(group);
+    const targetId = announcementId.trim();
+    if (!targetId) throw new AppError('bad_request', '无效的群公告');
+    const content = this.normalizeAnnouncementContent(input.content);
+
+    let resolvedImage: GroupAnnouncementImageInput | undefined;
+    if (input.image.kind === 'upload') {
+      resolvedImage = this.resolveUploadedAnnouncementImage(input.image);
+    } else if (input.image.kind === 'keep') {
+      const existingList = await this.announcementsOf(group);
+      const existing = existingList.find((item) => item.id === targetId);
+      if (!existing) throw new AppError('not_found', '原公告不存在或已被删除');
+      if (existing.imageUrl) {
+        resolvedImage = await this.client.prepareGroupAnnouncementImage(existing.imageUrl);
+      }
+    }
+
+    await this.client.deleteGroupAnnouncement(group, targetId);
+
+    try {
+      const id = await this.client.sendGroupAnnouncement(group, {
+        content,
+        ...(resolvedImage ? { image: resolvedImage } : {}),
+        isPinned: input.isPinned ?? false,
+        confirmRequired: input.confirmRequired ?? true,
+        showTipWindow: input.showTipWindow ?? true,
+        showEditCard: input.showEditCard ?? false,
+      });
+      await this.syncAnnouncementsAfterMutation(group, content);
+      return { status: 'published', id };
+    } catch (error) {
+      await this.syncAnnouncementsAfterMutation(group);
+      const message = error instanceof AppError ? error.message : '无法发布群公告';
+      return { status: 'deleted-only', error: `原公告已删除，但新公告发布失败：${message}` };
+    }
+  }
+
+  /** Permanently deletes one published group announcement. */
+  async deleteAnnouncement(group: number, announcementId: string): Promise<void> {
+    this.assertCanManageAnnouncements(group);
+    const targetId = announcementId.trim();
+    if (!targetId) throw new AppError('bad_request', '无效的群公告');
+    await this.client.deleteGroupAnnouncement(group, targetId);
+    await this.syncAnnouncementsAfterMutation(group);
   }
 
   private async runThrottledProfile<T>(task: () => Promise<T>) {

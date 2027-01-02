@@ -71,6 +71,8 @@ export type ChatEvents = {
   'contacts/peer-name': { peer: Peer; name: string };
   /** One group's metadata changed (name, member count, or message mask). */
   'contacts/group': Group;
+  /** A group's announcement list changed; cached announcements for this group are out of date. */
+  'contacts/announcements': { group: number };
   /** A group's member list was fetched again. */
   'contacts/members': { group: number };
   /** A group's member level/title display settings were refreshed. */

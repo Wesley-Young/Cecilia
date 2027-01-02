@@ -89,11 +89,13 @@ import {
   type FriendCategory,
   type Group,
   type GroupAnnouncement,
+  type GroupAnnouncementImageInput,
   type GroupMember,
   type GroupMemberLevelInfo,
   type GroupMsgMask,
   isValidMuteDuration,
   maxMemberTitleBytes,
+  type SendGroupAnnouncementInput,
   type UserProfile,
   utf8ByteLength,
 } from '#core/model/contact.ts';
@@ -136,7 +138,7 @@ import type {
   QzoneReplyPage,
 } from '#core/model/qzone.ts';
 import type { ReactionUser } from '#core/model/reaction.ts';
-import type { OutgoingSegment } from '#core/model/segment.ts';
+import { maxImageSize, type OutgoingSegment, sniffImageFormat } from '#core/model/segment.ts';
 import { type AccountSettings, isComplete, isFileSignUrl } from '#core/model/settings.ts';
 import type {
   FriendSyncRange,
@@ -211,7 +213,7 @@ import {
   toQzoneFeedDetail,
   toQzoneReplyPage,
 } from './mapper/qzone.ts';
-import { toDatalineOutgoingSegments, toOutgoingSegments } from './mapper/segment.ts';
+import { fromImageFormat, toDatalineOutgoingSegments, toOutgoingSegments } from './mapper/segment.ts';
 import { fromSyncCursor, toInfoSyncSnapshot, toSyncFriendMessages, toSyncGroupMessages } from './mapper/sync.ts';
 import { MediaRKeyCache } from './rkey-cache.ts';
 import {
@@ -227,6 +229,7 @@ import { join } from 'node:path';
 const ssoGetC2cMsgCmd = 'trpc.msg.register_proxy.RegisterProxy.SsoGetC2cMsg';
 const ssoGetGroupMsgCmd = 'trpc.msg.register_proxy.RegisterProxy.SsoGetGroupMsg';
 const rawMessageFetchTimeoutMs = 10_000;
+const announcementImageDownloadTimeoutMs = 15_000;
 
 const sessionKey = 'session';
 /** `ImgStore.BDHExpressionRoam` error code returned when the image is already in the account's favorite faces. */
@@ -1509,6 +1512,115 @@ export class AcidifyClient extends ChatClient {
       if (error instanceof AppError) throw error;
       this.ctx.logger.warn(`Cannot fetch announcements of group ${group}`, error);
       throw new AppError('bad_gateway', '无法获取群公告');
+    }
+  }
+
+  async prepareGroupAnnouncementImage(url: string): Promise<GroupAnnouncementImageInput> {
+    this.online();
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      throw new AppError('bad_request', '无效的公告图片地址');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new AppError('bad_request', '无效的公告图片地址');
+    }
+
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, announcementImageDownloadTimeoutMs);
+    let data: Uint8Array;
+    try {
+      let response: Response;
+      try {
+        response = await fetch(parsed.toString(), { signal: controller.signal });
+      } catch (error) {
+        if (timedOut) {
+          this.ctx.logger.warn('Group announcement image download timed out');
+          throw new AppError('bad_gateway', '原公告图片下载超时，请重试');
+        }
+        this.ctx.logger.warn('Cannot download existing group announcement image', error);
+        throw new AppError('bad_gateway', '无法获取原公告图片');
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new AppError('bad_gateway', '无法获取原公告图片');
+      }
+      const compressed = response.headers.has('content-encoding');
+      const headerLength = compressed ? Number.NaN : Number(response.headers.get('content-length'));
+      if (Number.isFinite(headerLength) && headerLength > maxImageSize) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new AppError('bad_request', '公告图片不能超过 30 MB');
+      }
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await response.arrayBuffer();
+      } catch (error) {
+        if (timedOut) {
+          this.ctx.logger.warn('Group announcement image download timed out while reading body');
+          throw new AppError('bad_gateway', '原公告图片下载超时，请重试');
+        }
+        this.ctx.logger.warn('Cannot read existing group announcement image', error);
+        throw new AppError('bad_gateway', '无法获取原公告图片');
+      }
+      if (buffer.byteLength === 0) throw new AppError('bad_gateway', '原公告图片为空');
+      if (buffer.byteLength > maxImageSize) throw new AppError('bad_request', '公告图片不能超过 30 MB');
+      data = new Uint8Array(buffer);
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const format = sniffImageFormat(data);
+    if (!format) throw new AppError('bad_request', '不支持这种图片格式');
+    return { kind: 'bytes', data, format };
+  }
+
+  async sendGroupAnnouncement(group: number, input: SendGroupAnnouncementInput): Promise<string> {
+    const client = this.online();
+    try {
+      const image =
+        input.image?.kind === 'url' ? await this.prepareGroupAnnouncementImage(input.image.url) : input.image;
+      if (image?.kind === 'bytes') {
+        return await client.groups.sendAnnouncementByImageData(
+          BigInt(group),
+          input.content,
+          toInt8Array(image.data),
+          fromImageFormat(image.format),
+          input.showEditCard,
+          input.showTipWindow,
+          input.confirmRequired,
+          input.isPinned,
+        );
+      }
+      return await client.groups.sendAnnouncementByImage(
+        BigInt(group),
+        input.content,
+        null,
+        null,
+        input.showEditCard,
+        input.showTipWindow,
+        input.confirmRequired,
+        input.isPinned,
+      );
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot send announcement to group ${group}`, error);
+      throw new AppError('bad_gateway', '无法发布群公告');
+    }
+  }
+
+  async deleteGroupAnnouncement(group: number, announcementId: string): Promise<void> {
+    const client = this.online();
+    try {
+      await client.groups.deleteAnnouncement(BigInt(group), announcementId);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      this.ctx.logger.warn(`Cannot delete announcement ${announcementId} of group ${group}`, error);
+      throw new AppError('bad_gateway', '无法删除群公告');
     }
   }
 

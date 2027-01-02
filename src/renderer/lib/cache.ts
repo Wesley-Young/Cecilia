@@ -514,6 +514,9 @@ export function applyUpdate(update: ChatUpdate) {
           : [...list, update.group];
       });
       break;
+    case 'group-announcements':
+      void queryClient.invalidateQueries({ queryKey: core.contacts.announcements.queryKey({ group: update.group }) });
+      break;
     case 'members':
       void queryClient.invalidateQueries({ queryKey: core.contacts.members.queryKey({ group: update.group }) });
       break;

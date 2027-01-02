@@ -25,6 +25,8 @@ import {
   type UserProfile,
 } from '@acidify/cecilia-model';
 
+import type { ImageFormat } from './segment.ts';
+
 export {
   type Conversation,
   type Friend,
@@ -63,6 +65,68 @@ export interface GroupAnnouncement {
   isPinned: boolean;
   confirmRequired: boolean;
   showToNewMember: boolean;
+  showEditCard: boolean;
+  showTipWindow: boolean;
+}
+
+/** Maximum character length of a group announcement body. */
+export const maxGroupAnnouncementLength = 5000;
+
+/** Resolved image payload passed to `ChatClient.sendGroupAnnouncement`. */
+export type GroupAnnouncementImageInput =
+  | { kind: 'bytes'; data: Uint8Array; format: ImageFormat }
+  | { kind: 'url'; url: string };
+
+/** Fully normalized payload sent to `ChatClient.sendGroupAnnouncement`. */
+export interface SendGroupAnnouncementInput {
+  content: string;
+  image?: GroupAnnouncementImageInput;
+  isPinned: boolean;
+  confirmRequired: boolean;
+  showTipWindow: boolean;
+  showEditCard: boolean;
+}
+
+/** Uploaded image bytes for creating or editing a group announcement. */
+export interface GroupAnnouncementImageUpload {
+  data: Uint8Array;
+  format?: ImageFormat;
+}
+
+/** Options accepted when creating a new group announcement. */
+export interface CreateGroupAnnouncementInput {
+  content: string;
+  image?: GroupAnnouncementImageUpload;
+  isPinned?: boolean;
+  confirmRequired?: boolean;
+  showTipWindow?: boolean;
+  showEditCard?: boolean;
+}
+
+/** Image instruction when editing (delete + recreate) a group announcement. */
+export type EditGroupAnnouncementImageInput =
+  | { kind: 'keep' }
+  | { kind: 'none' }
+  | { kind: 'upload'; data: Uint8Array; format?: ImageFormat };
+
+/** Options accepted when editing (deleting and re-publishing) an existing group announcement. */
+export interface EditGroupAnnouncementInput {
+  content: string;
+  image: EditGroupAnnouncementImageInput;
+  isPinned?: boolean;
+  confirmRequired?: boolean;
+  showTipWindow?: boolean;
+  showEditCard?: boolean;
+}
+
+/** Outcome of editing a group announcement via delete-then-publish. */
+export type EditGroupAnnouncementResult =
+  | { status: 'published'; id: string }
+  | { status: 'deleted-only'; error: string };
+
+/** Only the group owner and admins can create, edit, or delete group announcements. */
+export function canManageGroupAnnouncements(me: Pick<GroupMember, 'role'> | undefined): boolean {
+  return me?.role === 'owner' || me?.role === 'admin';
 }
 
 /** One entry in a group's configured member activity level title table. */

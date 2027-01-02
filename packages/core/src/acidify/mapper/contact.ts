@@ -194,5 +194,7 @@ export function toGroupAnnouncement(announcement: AcidifyGroupAnnouncement): Gro
     isPinned: announcement.isPinned,
     confirmRequired: announcement.confirmRequired,
     showToNewMember: announcement.showToNewMember,
+    showEditCard: announcement.showEditCard,
+    showTipWindow: announcement.showTipWindow,
   };
 }

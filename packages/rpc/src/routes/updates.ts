@@ -51,6 +51,8 @@ export type ChatUpdate =
   | { type: 'friend'; friend: Friend }
   /** One group's metadata changed (name, member count, or message mask). */
   | { type: 'group'; group: Group }
+  /** A group's announcement list changed; cached announcements for this group should refresh. */
+  | { type: 'group-announcements'; group: number }
   /** A group's member list was fetched again. */
   | { type: 'members'; group: number }
   /** A group's member level/title display settings were refreshed. */
@@ -91,6 +93,7 @@ export function subscribeChatUpdates(ctx: ChatContext, push: (update: ChatUpdate
     ctx.on('contacts/group-categories', (state) => push({ type: 'group-categories', state })),
     ctx.on('contacts/friend', (friend) => push({ type: 'friend', friend })),
     ctx.on('contacts/group', (group) => push({ type: 'group', group })),
+    ctx.on('contacts/announcements', ({ group }) => push({ type: 'group-announcements', group })),
     ctx.on('contacts/members', ({ group }) => push({ type: 'members', group })),
     ctx.on('contacts/member-level-info', (info) => push({ type: 'member-level-info', info })),
     ctx.on('contacts/member', ({ group, member }) => push({ type: 'member', group, member })),

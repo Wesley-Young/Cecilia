@@ -29,17 +29,20 @@ import type {
   CreateTextCollectionInput,
 } from '#core/model/collection.ts';
 import {
+  canManageGroupAnnouncements,
   canMuteMember,
   type Friend,
   type FriendCategory,
   type Group,
   type GroupAnnouncement,
+  type GroupAnnouncementImageInput,
   type GroupMember,
   type GroupMemberLevelInfo,
   type GroupMsgMask,
   isValidMuteDuration,
   maxMemberTitleBytes,
   memberName,
+  type SendGroupAnnouncementInput,
   sortFriendCategories,
   type UserProfile,
   utf8ByteLength,
@@ -237,6 +240,9 @@ export class MockClient extends ChatClient {
   private nextCategoryId = 4;
   /** Per-group member lists; this account owns group 20002 so owner-only features can be exercised in mock mode. */
   private readonly membersByGroup = new Map<number, GroupMember[]>();
+  /** Mutable per-group announcements for mock create/edit/delete flows. */
+  private readonly announcementsByGroup = new Map<number, GroupAnnouncement[]>();
+  private nextAnnouncementId = 100;
   private readonly friendNotificationsNormal: FriendNotification[];
   private readonly friendNotificationsFiltered: FriendNotification[];
   private readonly groupNotificationsNormal: GroupNotification[];
@@ -406,10 +412,79 @@ export class MockClient extends ChatClient {
     return getMockGroupMemberLevelInfo(group);
   }
 
+  private groupAnnouncementsOf(group: number) {
+    let list = this.announcementsByGroup.get(group);
+    if (!list) {
+      list = getMockGroupAnnouncements(group, Math.floor(Date.now() / 1000)).map((item) => ({ ...item }));
+      this.announcementsByGroup.set(group, list);
+    }
+    return list;
+  }
+
+  private syncMockGroupAnnouncementPreview(group: number) {
+    const sorted = [...this.groupAnnouncementsOf(group)].sort(
+      (a, b) => Number(b.isPinned) - Number(a.isPinned) || b.time - a.time,
+    );
+    const target = this.groupList.find((item) => item.uin === group);
+    if (target) target.announcement = sorted[0]?.content ?? '';
+  }
+
   async getGroupAnnouncements(group: number): Promise<GroupAnnouncement[]> {
     this.ensureOnline();
     await delay(250);
-    return getMockGroupAnnouncements(group, Math.floor(Date.now() / 1000));
+    return this.groupAnnouncementsOf(group).map((item) => ({ ...item }));
+  }
+
+  async prepareGroupAnnouncementImage(url: string): Promise<GroupAnnouncementImageInput> {
+    this.ensureOnline();
+    await delay(80);
+    return { kind: 'url', url };
+  }
+
+  async sendGroupAnnouncement(group: number, input: SendGroupAnnouncementInput): Promise<string> {
+    this.ensureOnline();
+    const me = this.groupMembersOf(group).find((candidate) => candidate.uin === self.uin);
+    if (!canManageGroupAnnouncements(me)) {
+      throw new AppError('forbidden', '只有群主和管理员才能管理群公告');
+    }
+    await delay(260);
+    const id = `mock-announce-${++this.nextAnnouncementId}`;
+    let imageUrl: string | null = null;
+    if (input.image?.kind === 'url') {
+      imageUrl = input.image.url;
+    } else if (input.image?.kind === 'bytes') {
+      const mime = mockImageMimeTypes[input.image.format];
+      imageUrl = `data:${mime};base64,${Buffer.from(input.image.data).toString('base64')}`;
+    }
+    const list = this.groupAnnouncementsOf(group);
+    list.unshift({
+      id,
+      senderUin: self.uin,
+      time: Math.floor(Date.now() / 1000),
+      content: input.content,
+      imageUrl,
+      isPinned: input.isPinned,
+      confirmRequired: input.confirmRequired,
+      showToNewMember: false,
+      showEditCard: input.showEditCard,
+      showTipWindow: input.showTipWindow,
+    });
+    this.syncMockGroupAnnouncementPreview(group);
+    return id;
+  }
+
+  async deleteGroupAnnouncement(group: number, announcementId: string): Promise<void> {
+    this.ensureOnline();
+    const me = this.groupMembersOf(group).find((candidate) => candidate.uin === self.uin);
+    if (!canManageGroupAnnouncements(me)) {
+      throw new AppError('forbidden', '只有群主和管理员才能管理群公告');
+    }
+    await delay(220);
+    const list = this.groupAnnouncementsOf(group);
+    const index = list.findIndex((item) => item.id === announcementId);
+    if (index === -1) throw new AppError('not_found', '原公告不存在或已被删除');
+    list.splice(index, 1);
+    this.syncMockGroupAnnouncementPreview(group);
   }
 
   async getFriendRequests(isFiltered = false, limit = 80): Promise<FriendNotification[]> {
