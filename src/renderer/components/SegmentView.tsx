@@ -3,6 +3,7 @@ import { peerKey } from '@acidify/cecilia-core/model/peer';
 import {
   type ImageSubType,
   isMarkdownFallbackSegment,
+  localImagePrefix,
   type Segment,
   summarize,
   type VideoSegment,
@@ -75,6 +76,7 @@ import {
   type ChatImageProgress,
   chatImageOptions,
   imageUrlLifetime,
+  isChatImagePrepared,
   retryChatImage,
   useChatImageProgress,
 } from '@/lib/image-cache';
@@ -179,6 +181,8 @@ function Picture(props: {
   segment: PictureSegment;
   fileId?: string;
   src: string | undefined;
+  /** Whether `src` is decoded already, so that it shows at once instead of fading in over a placeholder. */
+  prepared?: boolean;
   progress?: ChatImageProgress;
   subType: ImageSubType;
   failed: boolean;
@@ -221,7 +225,8 @@ function Picture(props: {
   const copy = useMutation({ mutationFn: copyImage });
   const hasMenuHeader = useHasMessageMenuHeader();
   const [menuAt, setMenuAt] = useState<MenuPosition>();
-  const [loaded, setLoaded] = useState<string>();
+  const [instant] = useState(props.prepared === true && src !== undefined);
+  const [loaded, setLoaded] = useState(instant ? src : undefined);
   const [broken, setBroken] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const failed = props.failed || (src !== undefined && src === broken);
@@ -367,7 +372,9 @@ function Picture(props: {
       frame={width / height}
       src={src}
       alt={alt}
-      className={ready ? 'motion-safe:animate-fade-in' : 'opacity-0'}
+      // Chromium may otherwise paint the first frame without the picture.
+      decoding={instant ? 'sync' : undefined}
+      className={ready ? (instant ? '' : 'motion-safe:animate-fade-in') : 'opacity-0'}
       onLoad={() => setLoaded(src)}
       onError={() => setBroken(src)}
       // Native OS file drag lets Explorer/Finder copy the cached file while preserving internal drop metadata.
@@ -478,19 +485,27 @@ function ImageView({
   const url = useQuery(chatImageOptions(segment.fileId));
   const progress = useChatImageProgress(segment.fileId);
   const subType = segment.subType ?? 'normal';
+  const isLocal = segment.fileId.startsWith(localImagePrefix);
+  // Once sent, the same picture gets the server's `fileId`. What is on screen stays, as loading it again would flash
+  // and restart animations; the query above still fetches the server's copy for the next time it is shown.
+  const [sentSrc, setSentSrc] = useState<string>();
+  if (isLocal && url.data !== undefined && url.data !== sentSrc) setSentSrc(url.data);
+  const keptSrc = isLocal ? undefined : sentSrc;
   return (
     <Picture
       segment={segment}
       fileId={segment.fileId}
-      src={url.data}
+      src={keptSrc ?? url.data}
+      prepared={isChatImagePrepared(segment.fileId)}
       progress={progress}
       subType={subType}
-      failed={url.isError}
+      failed={url.isError && keptSrc === undefined}
       {...fit(segment.width, segment.height, subType === 'sticker')}
       alt={segment.summary}
       className={className}
       onOpen={onOpen}
       onReload={() => {
+        setSentSrc(undefined);
         void retryChatImage(segment.fileId);
       }}
       onFavorite={onFavorite}
