@@ -371,6 +371,9 @@ export function sniffImageDimensions(data: Uint8Array): { width: number; height:
 /** The largest image that can be sent, in bytes. */
 export const maxImageSize = 30 * 1024 * 1024;
 
+/** Starts the `fileId` of an image sent from here, until the server's copy of the message replaces it. */
+export const localImagePrefix = 'local:';
+
 /** The largest video that can be sent or re-uploaded in a merged forward, in bytes. */
 export const maxVideoSize = 100 * 1024 * 1024;
 

@@ -3,13 +3,13 @@ import { type ChatMessage, compareMessages, noticeSegment } from '@acidify/cecil
 import type { Peer } from '@acidify/cecilia-core/model/peer';
 import { peerKey, samePeer } from '@acidify/cecilia-core/model/peer';
 import type { MessageReaction } from '@acidify/cecilia-core/model/reaction';
-import type { FileDownloadState } from '@acidify/cecilia-core/model/segment';
+import { type FileDownloadState, localImagePrefix } from '@acidify/cecilia-core/model/segment';
 import type { InfiniteData } from '@tanstack/react-query';
 
 import { resetKnownFriendCategories } from './contacts.ts';
 import { clearPendingDownloads } from './download.ts';
 import { emitDomainEvent, patchExtensionAccountSnapshot } from './extensions/domain-events.ts';
-import { chatImageKey, clearImageCacheProgress } from './image-cache.ts';
+import { chatImageKey, clearImageCacheProgress, clearPreparedChatImages, prepareChatImage } from './image-cache.ts';
 import { type ChatUpdate, type CoreOutputs, core, queryClient, shell } from './rpc.ts';
 import { clearActiveUploads } from './upload.ts';
 import { clearVideoCache } from './video-cache.ts';
@@ -36,6 +36,10 @@ const pendingConversations = new Map<string, Conversation>();
 const urgentPeers = new Set<string>();
 /** Outgoing merged-forward messages initiated by this window, keyed by local message id -> target display name. */
 const watchedForwards = new Map<number, { peer: Peer; targetName: string }>();
+/** Longest a message being sent is held back for its images to decode, in ms. */
+const maxImageHoldMs = 300;
+/** Messages being sent that wait for their images, by id, each in its latest version. */
+const heldMessages = new Map<number, { message: ChatMessage; timer?: ReturnType<typeof setTimeout> }>();
 const forwardFailureListeners = new Set<(event: { peer: Peer; targetName: string }) => void>();
 let conversationTimer: ReturnType<typeof setTimeout> | undefined;
 let lastConversationFlush = 0;
@@ -65,16 +69,23 @@ function clearPendingConversations() {
   urgentPeers.clear();
 }
 
+function clearHeldMessages() {
+  for (const entry of heldMessages.values()) clearTimeout(entry.timer);
+  heldMessages.clear();
+}
+
 /**
  * Drops all per-account cached queries and transient buffers when the MessagePort reconnects (account switch or
  * process restart), so data from a previous account can never bleed into the next one.
  */
 export function resetAccountCache() {
   clearPendingConversations();
+  clearHeldMessages();
   watchedForwards.clear();
   clearPendingDownloads();
   clearActiveUploads();
   clearImageCacheProgress();
+  clearPreparedChatImages();
   clearVoiceCache();
   cancelVoiceRecording();
   clearVideoCache();
@@ -177,6 +188,47 @@ function applyConversationDeleted(peer: Peer) {
   });
 }
 
+/** The images of a message that is about to appear as being sent; they are at hand, but not decoded yet. */
+function imagesToPrepare(message: ChatMessage) {
+  if (!message.outgoing || message.status !== 'sending') return [];
+  const fileIds = message.segments.flatMap((segment) =>
+    segment.type === 'image' && segment.fileId.startsWith(localImagePrefix) ? [segment.fileId] : [],
+  );
+  if (fileIds.length === 0) return [];
+  const history = queryClient.getQueryData(core.messages.history.infiniteQueryKey(historyInput(message.peer)));
+  // Nothing is on screen before the conversation is opened, and a retried message is there already.
+  if (!history || history.pages.some((page) => page.messages.some((item) => item.id === message.id))) return [];
+  return fileIds;
+}
+
+/** Applies a message, a new one with images only once they can be painted, instead of flashing a placeholder. */
+function receiveMessage(message: ChatMessage) {
+  if (message.outgoing && (message.status === 'sending' || noticeSegment(message) !== undefined)) {
+    urgentPeers.add(peerKey(message.peer));
+  }
+  const held = heldMessages.get(message.id);
+  if (held) {
+    held.message = message;
+    return;
+  }
+  const fileIds = imagesToPrepare(message);
+  if (fileIds.length === 0) {
+    applyMessage(message);
+    return;
+  }
+  const entry: { message: ChatMessage; timer?: ReturnType<typeof setTimeout> } = { message };
+  heldMessages.set(message.id, entry);
+  const release = () => {
+    // Already released, deleted, or from an account that is no longer active.
+    if (heldMessages.get(message.id) !== entry) return;
+    clearTimeout(entry.timer);
+    heldMessages.delete(message.id);
+    applyMessage(entry.message);
+  };
+  entry.timer = setTimeout(release, maxImageHoldMs);
+  void Promise.allSettled(fileIds.map(prepareChatImage)).then(release);
+}
+
 function applyMessage(message: ChatMessage) {
   const watchedForward = watchedForwards.get(message.id);
   if (watchedForward && message.status !== 'sending') {
@@ -184,9 +236,6 @@ function applyMessage(message: ChatMessage) {
     if (message.status === 'failed') {
       for (const listener of forwardFailureListeners) listener(watchedForward);
     }
-  }
-  if (message.outgoing && (message.status === 'sending' || noticeSegment(message) !== undefined)) {
-    urgentPeers.add(peerKey(message.peer));
   }
   queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(message.peer)), (data) => {
     // Nothing to update until the conversation is opened; it loads from the store then.
@@ -265,6 +314,11 @@ function applyMessage(message: ChatMessage) {
 }
 
 function applyMessageDeleted(peer: Peer, id: number) {
+  const held = heldMessages.get(id);
+  if (held) {
+    clearTimeout(held.timer);
+    heldMessages.delete(id);
+  }
   watchedForwards.delete(id);
   queryClient.setQueryData(core.messages.history.infiniteQueryKey(historyInput(peer)), (data) => {
     if (!data) return data;
@@ -401,7 +455,7 @@ export function applyUpdate(update: ChatUpdate) {
       emitDomainEvent('conversation:deleted', { peer: update.peer });
       break;
     case 'message':
-      applyMessage(update.message);
+      receiveMessage(update.message);
       if (update.message.status === 'recalled') {
         emitDomainEvent('message:recalled', { peer: update.message.peer, message: update.message });
       } else if (update.message.outgoing && update.message.status === 'sent') {

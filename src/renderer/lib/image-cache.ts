@@ -167,3 +167,34 @@ export const chatImageOptions = (fileId: string) =>
     queryFn: ({ signal }) => resolveChatImage(fileId, signal),
     staleTime: imageUrlLifetime,
   });
+
+/** How long a prepared image is kept decoded, for the message that shows it to mount, in ms. */
+const preparedLifetime = 5_000;
+
+/** Decoded images by `fileId`. Holding the element keeps Chromium from dropping what it has decoded. */
+const preparedImages = new Map<string, { image: HTMLImageElement; timer: ReturnType<typeof setTimeout> }>();
+let preparedEpoch = 0;
+
+/** Drops all pre-decoded chat images and their expiry timers on account switch or logout. */
+export function clearPreparedChatImages(): void {
+  preparedEpoch += 1;
+  for (const entry of preparedImages.values()) clearTimeout(entry.timer);
+  preparedImages.clear();
+}
+
+/** Loads and decodes an image ahead of the message that shows it, so that it paints along with the message. */
+export async function prepareChatImage(fileId: string): Promise<void> {
+  const epoch = preparedEpoch;
+  const image = new Image();
+  image.src = await queryClient.fetchQuery(chatImageOptions(fileId));
+  await image.decode();
+  if (epoch !== preparedEpoch) return;
+  const existing = preparedImages.get(fileId);
+  if (existing) clearTimeout(existing.timer);
+  const timer = setTimeout(() => {
+    if (preparedImages.get(fileId)?.image === image) preparedImages.delete(fileId);
+  }, preparedLifetime);
+  preparedImages.set(fileId, { image, timer });
+}
+
+export const isChatImagePrepared = (fileId: string): boolean => preparedImages.has(fileId);

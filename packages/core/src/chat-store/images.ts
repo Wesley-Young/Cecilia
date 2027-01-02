@@ -8,6 +8,7 @@ import { AppError } from '#core/errors.ts';
 import {
   defaultImageSummary,
   type ImageFormat,
+  localImagePrefix,
   maxImageSize,
   type OutgoingSegment,
   type Segment,
@@ -18,9 +19,6 @@ import type {} from './schema.ts';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-
-/** Starts the file id of an image sent from here, which is a file in the store's media directory. */
-const localImage = 'local:';
 
 const mimeTypes = {
   png: 'image/png',
@@ -36,13 +34,13 @@ const imageDownloadTimeoutMs = 20_000;
 
 /** Whether a serialized `Segment[]` JSON column still references any locally stored outgoing image. */
 export function hasLocalImage(segmentsJson: string): boolean {
-  return segmentsJson.includes(`"${localImage}`);
+  return segmentsJson.includes(`"${localImagePrefix}`);
 }
 
 function collectLocalImages(segments: readonly Segment[], kept: Set<string>) {
   for (const segment of segments) {
-    if (segment.type === 'image' && segment.fileId.startsWith(localImage)) {
-      kept.add(segment.fileId.slice(localImage.length));
+    if (segment.type === 'image' && segment.fileId.startsWith(localImagePrefix)) {
+      kept.add(segment.fileId.slice(localImagePrefix.length));
     } else if (segment.type === 'reply') {
       collectLocalImages(segment.segments, kept);
     }
@@ -86,7 +84,7 @@ export class ImageTransfer {
     const summary = segment.summary?.trim() || defaultImageSummary(subType);
     return {
       type: 'image',
-      fileId: `${localImage}${name}`,
+      fileId: `${localImagePrefix}${name}`,
       width,
       height,
       summary,
@@ -103,8 +101,8 @@ export class ImageTransfer {
 
   /** Where to load an image from: its saved file when it was sent from here, the server otherwise. */
   async imageUrl(fileId: string, options?: MediaUrlOptions): Promise<string> {
-    if (!fileId.startsWith(localImage)) return this.client.getImageUrl(fileId, options);
-    const name = fileId.slice(localImage.length);
+    if (!fileId.startsWith(localImagePrefix)) return this.client.getImageUrl(fileId, options);
+    const name = fileId.slice(localImagePrefix.length);
     const format = extname(name).slice(1);
     if (basename(name) !== name || !(format in mimeTypes)) throw new AppError('bad_request', '无效的图片');
     let data: Buffer;
@@ -120,8 +118,8 @@ export class ImageTransfer {
   async readBytes(fileId: string): Promise<{ data: Uint8Array; format: ImageFormat }> {
     let data: Uint8Array;
     let fallbackFormat: ImageFormat | undefined;
-    if (fileId.startsWith(localImage)) {
-      const name = fileId.slice(localImage.length);
+    if (fileId.startsWith(localImagePrefix)) {
+      const name = fileId.slice(localImagePrefix.length);
       const ext = extname(name).slice(1);
       if (basename(name) !== name || !(ext in mimeTypes)) throw new AppError('bad_request', '无效的图片');
       let buffer: Buffer;
