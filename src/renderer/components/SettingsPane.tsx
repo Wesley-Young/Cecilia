@@ -503,6 +503,23 @@ function ChatSection() {
   );
 }
 
+function SliderTrack() {
+  // Position the midpoint over the thumb using the padding box, while painting through HeroUI's end borders.
+  return (
+    <Slider.Track
+      style={({ state }) => ({
+        borderColor: 'transparent',
+        backgroundImage: 'linear-gradient(to right, var(--accent) 50%, var(--default) 50%)',
+        backgroundSize: '200% 100%',
+        backgroundPositionX: `${(1 - state.getThumbPercent(0)) * 100}%`,
+        backgroundRepeat: 'no-repeat',
+      })}
+    >
+      <Slider.Thumb />
+    </Slider.Track>
+  );
+}
+
 function AppearanceSection() {
   const [basePreviewQuote] = useState(pickPreviewQuote);
   const prefs = useQuery(shell.prefs.get.queryOptions());
@@ -847,10 +864,7 @@ function AppearanceSection() {
               </Slider.Output>
             </div>
           </div>
-          <Slider.Track>
-            <Slider.Fill />
-            <Slider.Thumb />
-          </Slider.Track>
+          <SliderTrack />
         </Slider>
       </div>
 
@@ -885,10 +899,7 @@ function AppearanceSection() {
                 </Slider.Output>
               </div>
             </div>
-            <Slider.Track>
-              <Slider.Fill />
-              <Slider.Thumb />
-            </Slider.Track>
+            <SliderTrack />
           </Slider>
         </div>
         <div className="flex flex-col gap-3 border-separator border-t bg-background p-5">
