@@ -184,8 +184,8 @@ settings:
 catalogs:
   default:
     '@acidify/core':
-      specifier: 2.0.0-rc.113
-      version: 2.0.0-rc.113
+      specifier: 2.0.0-rc.114
+      version: 2.0.0-rc.114
     '@fraqjs/kernel':
       specifier: 1.1.1
       version: 1.1.1
@@ -250,7 +250,7 @@ importers:
     dependencies:
       '@acidify/core':
         specifier: 'catalog:'
-        version: 2.0.0-rc.113
+        version: 2.0.0-rc.114
       '@saltify/typeproto':
         specifier: ^0.4.2
         version: 0.4.2
@@ -464,7 +464,7 @@ importers:
         version: link:../plugin-sdk
       '@acidify/core':
         specifier: 'catalog:'
-        version: 2.0.0-rc.113
+        version: 2.0.0-rc.114
       '@fraqjs/kernel':
         specifier: 'catalog:'
         version: 1.1.1
@@ -554,7 +554,7 @@ importers:
         version: link:../rpc
       '@acidify/core':
         specifier: 'catalog:'
-        version: 2.0.0-rc.113
+        version: 2.0.0-rc.114
       '@fraqjs/kernel':
         specifier: 'catalog:'
         version: 1.1.1
@@ -801,8 +801,8 @@ importers:
 
 packages:
 
-  '@acidify/core@2.0.0-rc.113':
-    resolution: {integrity: sha512-+orRORMf3unZr9zW8FGzjybmlGiwbZZ5wyc7IgivqACb48VJGJWAka0lyOudvZtMaOC1ZG2lZVimqm/bG1DK1Q==}
+  '@acidify/core@2.0.0-rc.114':
+    resolution: {integrity: sha512-neBhXPQ5SbW8TSOQls+2OaHtUYlWo2WoGuvtBPl0I8C87v8vS3Ic2iUOO8IwgBdf/C5MUGhzlsy3lwvLAtKE0A==}
 
   '@adobe/react-spectrum-ui@1.2.1':
     resolution: {integrity: sha512-wcrbEE2O/9WnEn6avBnaVRRx88S5PLFsPLr4wffzlbMfXeQsy+RMQwaJd3cbzrn18/j04Isit7f7Emfn0dhrJA==}
@@ -3745,7 +3745,7 @@ packages:
 
 snapshots:
 
-  '@acidify/core@2.0.0-rc.113':
+  '@acidify/core@2.0.0-rc.114':
     dependencies:
       fflate: 0.8.4
       ws: 8.23.2
