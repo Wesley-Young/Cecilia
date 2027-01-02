@@ -17,6 +17,7 @@ export const ChatStorePlugin = definePlugin({
       mediaDir: string;
       uploadsDir: string;
       recordsDir?: string | undefined;
+      videosDir?: string | undefined;
       searchDbPath?: string | undefined;
     },
   ) {
@@ -31,6 +32,7 @@ export const ChatStorePlugin = definePlugin({
       options.uploadsDir,
       options.recordsDir ?? '',
       options.searchDbPath,
+      options.videosDir ?? '',
     );
     ctx.provide(ChatStore, store);
     ctx.on('client/message', (message) => store.receive(message, true).then(() => undefined));
@@ -56,6 +58,7 @@ export const ChatStorePlugin = definePlugin({
     store.records
       .prune()
       .catch((error: unknown) => ctx.logger.warn('Cannot delete the voice records of sent messages', error));
+    store.videos.prune().catch((error: unknown) => ctx.logger.warn('Cannot delete the videos of sent messages', error));
     store.files.prune().catch((error: unknown) => ctx.logger.warn('Cannot delete leftover staged file uploads', error));
   },
 });

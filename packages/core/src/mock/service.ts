@@ -181,6 +181,19 @@ export interface MockOptions {
   quiet?: boolean | undefined;
 }
 
+function sniffMockVideoMime(head: Uint8Array) {
+  if (head.byteLength >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) {
+    const ascii = Buffer.from(head.subarray(0, Math.min(head.byteLength, 64))).toString('latin1');
+    return ascii.includes('webm') ? 'video/webm' : 'video/x-matroska';
+  }
+  if (head.byteLength >= 12 && head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70) {
+    const brand = Buffer.from(head.subarray(8, 12)).toString('ascii');
+    if (brand === 'qt  ') return 'video/quicktime';
+    return 'video/mp4';
+  }
+  return 'video/mp4';
+}
+
 /** ChatClient with made-up contacts and replies, for developing the interface without an account. */
 export class MockClient extends ChatClient {
   private state: LoginState = { kind: 'idle', withSession: true };
@@ -210,8 +223,11 @@ export class MockClient extends ChatClient {
   private uploadCounter = 0;
   private datalineSessionCounter = 0;
   private forwardCounter = 0;
+  private videoCounter = 0;
   /** Merged-forward bundles sent during this mock session, keyed by synthetic `resId`. */
   private readonly sentForwards = new Map<string, ForwardedMessage[]>();
+  /** Outgoing videos sent during this mock session, keyed by synthetic `fileId`. */
+  private readonly sentVideos = new Map<string, { data: Uint8Array; mimeType: string }>();
   /** Group files uploaded during this mock session, keyed by `${group}:${folderId}`, newest first. */
   private readonly uploadedGroupFiles = new Map<string, GroupFile[]>();
   private readonly friendList = friends.map((friend) => ({ ...friend }));
@@ -751,7 +767,15 @@ export class MockClient extends ChatClient {
           return [{ type: 'record', fileId, duration: segment.duration }];
         }
         case 'video': {
-          const fileId = `data:video/webm;base64,${Buffer.from(segment.data).toString('base64')}`;
+          const data = segment.data ?? new Uint8Array(0);
+          const mimeType = sniffMockVideoMime(data);
+          const fileId = `mock-sent-video:${++this.videoCounter}`;
+          this.sentVideos.set(fileId, { data, mimeType });
+          while (this.sentVideos.size > 12) {
+            const oldest = this.sentVideos.keys().next().value;
+            if (oldest === undefined) break;
+            this.sentVideos.delete(oldest);
+          }
           const thumbFileId = `data:image/${segment.thumbFormat};base64,${Buffer.from(segment.thumb).toString('base64')}`;
           return [
             {
@@ -804,8 +828,42 @@ export class MockClient extends ChatClient {
 
   async sendMessage(peer: Peer, segments: OutgoingSegment[], clientSeq: number, random: number): Promise<SendResult> {
     this.ensureOnline();
+    const materializedInput: OutgoingSegment[] = [];
+    for (const segment of segments) {
+      if (segment.type === 'video' && segment.stream) {
+        const chunks: Uint8Array[] = [];
+        let read = 0;
+        const total = segment.stream.size;
+        for await (const chunk of segment.stream.openStream()) {
+          chunks.push(chunk);
+          read += chunk.byteLength;
+        }
+        const combined = new Uint8Array(read);
+        let offset = 0;
+        for (const chunk of chunks) {
+          combined.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        const steps = 6;
+        for (let step = 1; step <= steps; step++) {
+          await delay(90);
+          segment.onProgress?.(Math.round((total * step) / steps), total);
+        }
+        materializedInput.push({
+          type: 'video',
+          data: combined,
+          width: segment.width,
+          height: segment.height,
+          duration: segment.duration,
+          thumb: segment.thumb,
+          thumbFormat: segment.thumbFormat,
+        });
+      } else {
+        materializedInput.push(segment);
+      }
+    }
     await delay(250);
-    const text = segments.map((segment) => (segment.type === 'text' ? segment.text : '')).join('');
+    const text = materializedInput.map((segment) => (segment.type === 'text' ? segment.text : '')).join('');
     if (text.includes('失败一次')) {
       const key = `${peerKey(peer)}:${text}`;
       if (!this.failedOnce.has(key)) {
@@ -820,7 +878,7 @@ export class MockClient extends ChatClient {
       if (!isSendableDatalinePeer(peer)) {
         throw new AppError('bad_request', '暂不支持向此设备发送消息');
       }
-      for (const segment of segments) {
+      for (const segment of materializedInput) {
         if (segment.type === 'text') continue;
         if (segment.type === 'face' && !segment.isLarge && isDatalineSupportedFaceId(segment.faceId)) continue;
         throw new AppError('bad_request', '此设备会话仅支持发送文字、经典表情和文件');
@@ -828,7 +886,7 @@ export class MockClient extends ChatClient {
       const time = this.mockNow();
       const sessionId = BigInt(time) * 1000n + BigInt(++this.datalineSessionCounter);
       const dedupKey = datalineSessionDedupKey(4, sessionId);
-      const { segments: echoed } = this.materializeOutgoingSegments(peer, segments, false);
+      const { segments: echoed } = this.materializeOutgoingSegments(peer, materializedInput, false);
       const replyPreview = text || summarize(echoed);
       this.later(1200, () => {
         if (this.state.kind !== 'online') return;
@@ -849,7 +907,7 @@ export class MockClient extends ChatClient {
     const seq = this.nextSeq(peer);
     const time = this.mockNow();
     // Like the server, it sends the quoted message along with a reply.
-    const { segments: echoed, rootForwardResId } = this.materializeOutgoingSegments(peer, segments, false);
+    const { segments: echoed, rootForwardResId } = this.materializeOutgoingSegments(peer, materializedInput, false);
     // The server echoes messages sent from this account back to every device, this one included.
     const selfMember =
       peer.scene === 'group'
@@ -1483,6 +1541,10 @@ export class MockClient extends ChatClient {
     await delay(260);
     if (fileId.includes('fail')) throw new AppError('bad_gateway', '模拟的视频下载失败');
     if (fileId.startsWith('data:')) return fileId;
+    const sent = this.sentVideos.get(fileId);
+    if (sent) {
+      return `data:${sent.mimeType};base64,${Buffer.from(sent.data.buffer, sent.data.byteOffset, sent.data.byteLength).toString('base64')}`;
+    }
     let portrait = false;
     let duration = 14;
     if (fileId === 'mock-video:showcase-sunset') {

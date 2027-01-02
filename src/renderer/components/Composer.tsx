@@ -82,6 +82,7 @@ import { type GalleryItem, ImageViewerProvider } from '@/components/ImageViewer'
 import MentionMenu from '@/components/MentionMenu';
 import { $createMentionNode, $isMentionNode, MentionExtension } from '@/components/MentionNode';
 import SendFilesDialog, { type PendingDropFile } from '@/components/SendFilesDialog';
+import SendVideoDialog, { type ConfirmedVideoItem, type PendingDropVideo } from '@/components/SendVideoDialog';
 import { UploadProgressBanner } from '@/components/UploadProgressBanner';
 import { type ClipboardPart, clipboardPeerAttr, copyParts, parseClipboardHtml } from '@/lib/clipboard';
 import type { ComposerImages, ImageLoadProgress, PastedImage } from '@/lib/composer-images';
@@ -128,7 +129,9 @@ import {
   type UploadBatchItem,
   type UploadProgress,
   uploadDroppedFile,
+  uploadDroppedVideo,
   usePeerUpload,
+  VideoDeliveryError,
 } from '@/lib/upload';
 
 type Content = CoreInputs['messages']['send']['content'];
@@ -807,6 +810,7 @@ function Editor({
   const [pasteError, setPasteError] = useState<string>();
   const [dropping, setDropping] = useState(false);
   const [pendingDropFiles, setPendingDropFiles] = useState<PendingDropFile[]>();
+  const [pendingDropVideos, setPendingDropVideos] = useState<PendingDropVideo[]>();
   const nextDropFileId = useRef(0);
   const uploadingFile = usePeerUpload(peer, 'chat');
   const containerRef = useRef<HTMLDivElement>(null);
@@ -959,30 +963,43 @@ function Editor({
 
   /**
    * Takes what a paste or drop carried: in friend/group chats, pictures go into the text (at the caret unless
-   * `$placeCaret` moves it) and other files wait for confirmation; in dataline chats, all files (including images) are
-   * sent as file attachments because dataline does not carry inline images.
+   * `$placeCaret` moves it), pure video drops open `SendVideoDialog`, and other (or mixed) files wait in
+   * `SendFilesDialog`; in dataline chats, all files (including images and videos) are sent as file attachments.
    */
   const takeFiles = useCallback(
-    ({ images, files, skippedDirectories }: SortedFiles, $placeCaret?: () => void): boolean => {
+    ({ images, videos, files, skippedDirectories }: SortedFiles, $placeCaret?: () => void): boolean => {
       if (skippedDirectories > 0) toast.danger('不支持发送文件夹');
       const inlineImages = isDataline ? [] : images;
-      const candidateFiles = isDataline ? [...images.map(ensureNamedFile), ...files] : files;
-      const sendable = candidateFiles.filter((file) => {
+      const candidateVideos = isDataline ? [] : videos;
+      const candidateFiles = isDataline ? [...images.map(ensureNamedFile), ...videos, ...files] : files;
+      const nonEmpty = (file: File) => {
         if (file.size > 0) return true;
         toast.danger(`${file.name} 是空文件`);
         return false;
-      });
+      };
+      const sendableVideos = candidateVideos.filter(nonEmpty);
+      const sendableFiles = candidateFiles.filter(nonEmpty);
+      const hasPendingDialog = sendableVideos.length > 0 || sendableFiles.length > 0;
       const busy = hasPeerUpload(peer, 'chat');
-      const focusEditor = inlineImages.length > 0 && (sendable.length === 0 || busy);
+      const focusEditor = inlineImages.length > 0 && (!hasPendingDialog || busy);
       if (inlineImages.length > 0) {
         if ($placeCaret) editor.update($placeCaret);
         // The dialog about to open takes the focus instead.
         if (focusEditor) editor.focus();
         void insertImages(inlineImages);
       }
-      if (sendable.length === 0) return focusEditor;
-      if (busy) toast('正在发送文件');
-      else setPendingDropFiles(sendable.map((file) => ({ id: ++nextDropFileId.current, file })));
+      if (!hasPendingDialog) return focusEditor;
+      if (busy) {
+        toast('正在发送文件');
+      } else if (sendableVideos.length > 0 && sendableFiles.length === 0) {
+        setPendingDropFiles(undefined);
+        setPendingDropVideos(sendableVideos.map((file) => ({ id: ++nextDropFileId.current, file })));
+      } else {
+        setPendingDropVideos(undefined);
+        setPendingDropFiles(
+          [...sendableVideos, ...sendableFiles].map((file) => ({ id: ++nextDropFileId.current, file })),
+        );
+      }
       return focusEditor;
     },
     [editor, insertImages, isDataline, peer],
@@ -1123,7 +1140,7 @@ function Editor({
   const handleDroppedFiles = useCallback(
     (sorted: SortedFiles, text: string, $placeCaret: () => void): boolean => {
       if (hasComposerDropHandlers()) {
-        const files = [...sorted.images, ...sorted.files];
+        const files = [...sorted.images, ...sorted.videos, ...sorted.files];
         void runComposerDrop({ peer, files, text }).then((intercepted) => {
           if (unmounted.current) return;
           if (intercepted?.action === 'handled') return;
@@ -1618,6 +1635,85 @@ function Editor({
     });
   };
 
+  const confirmSendDroppedVideos = (items: ConfirmedVideoItem[]) => {
+    setPendingDropVideos(undefined);
+    if (disabled || hasPeerUpload(peer, 'chat') || items.length === 0) return;
+    const targetPeer = { scene: peer.scene, uin: peer.uin };
+    const targetKey = peerKey(targetPeer);
+    void startUploadBatch({
+      peer: targetPeer,
+      scope: 'chat',
+      initialPhase: 'staging',
+      items: items.map(({ file, meta }) => ({
+        name: file.name,
+        size: file.size,
+        upload: (onProgress, signal) =>
+          uploadDroppedVideo(
+            {
+              peer: targetPeer,
+              file,
+              width: meta.width,
+              height: meta.height,
+              duration: meta.duration,
+              thumb: meta.thumb,
+              thumbFormat: meta.thumbFormat,
+            },
+            onProgress,
+            signal,
+          ),
+      })),
+      onFileSuccess: () => {
+        if (!unmounted.current) onSend?.();
+      },
+      onFileError: (fileName, error) => {
+        const activePeer = getActiveChatSession()?.peer;
+        const inTargetChat = activePeer !== undefined && peerKey(activePeer) === targetKey;
+        // Delivery errors already leave a failed message bubble with inline retry in the active conversation.
+        if (error instanceof VideoDeliveryError && inTargetChat) return;
+        const cause = error instanceof VideoDeliveryError ? error.cause : error;
+        toast.danger(`${fileName} 发送失败：${errorMessage(cause)}`);
+      },
+    }).then((result) => {
+      if (!result.started || result.aborted) return;
+      const activePeer = getActiveChatSession()?.peer;
+      if (activePeer && peerKey(activePeer) === targetKey) return;
+      if (result.succeeded === 1) {
+        toast(`已发送 ${result.lastSuccessName}`);
+      } else if (result.succeeded > 1) {
+        toast(`已发送 ${result.succeeded} 个视频`);
+      }
+    });
+  };
+
+  const sendDroppedVideosAsFiles = (files: File[]) => {
+    setPendingDropVideos(undefined);
+    if (disabled || hasPeerUpload(peer, 'chat') || files.length === 0) return;
+    const targetPeer = { scene: peer.scene, uin: peer.uin };
+    void runFileUploads(
+      files.map((file) => ({
+        name: file.name,
+        size: file.size,
+        upload: (onProgress, signal) => uploadDroppedFile({ peer: targetPeer, file }, onProgress, signal),
+      })),
+      'staging',
+    );
+  };
+
+  const cancelSendDroppedVideos = () => {
+    setPendingDropVideos(undefined);
+    requestAnimationFrame(() => {
+      if (editor.getRootElement()?.isConnected) editor.focus();
+    });
+  };
+
+  const removePendingDropVideo = (id: number) => {
+    setPendingDropVideos((current) => {
+      if (!current) return undefined;
+      const next = current.filter((item) => item.id !== id);
+      return next.length > 0 ? next : undefined;
+    });
+  };
+
   /** Inserts structured clipboard parts right away; inline images appear as loading placeholders and resolve in place. */
   const insertClipboardParts = (parts: ClipboardPart[]) => {
     const currentPeer = peerKey(peer);
@@ -1726,7 +1822,12 @@ function Editor({
     return true;
   });
   const takePastedFiles = (carried: SortedFiles) => {
-    if (carried.files.length > 0 || carried.skippedDirectories > 0 || carried.images.length === 0) {
+    if (
+      carried.videos.length > 0 ||
+      carried.files.length > 0 ||
+      carried.skippedDirectories > 0 ||
+      carried.images.length === 0
+    ) {
       takeFiles(carried);
       return;
     }
@@ -1742,7 +1843,7 @@ function Editor({
         }
         if (isDataline) {
           const matched = carried.images.find((file) => file.name === meta.fileName) ?? carried.images[0];
-          takeFiles({ images: matched ? [matched] : [], files: [], skippedDirectories: 0 });
+          takeFiles({ images: matched ? [matched] : [], videos: [], files: [], skippedDirectories: 0 });
           return;
         }
         if (meta.fileId || (meta.src && (!meta.src.startsWith('blob:') || copiedImages.has(meta.src)))) {
@@ -2028,7 +2129,7 @@ function Editor({
               const files = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = '';
               if (files.length === 0 || disabled) return;
-              takeFiles({ images: files, files: [], skippedDirectories: 0 });
+              takeFiles({ images: files, videos: [], files: [], skippedDirectories: 0 });
             }}
           />
           <div inert={!replyTo} data-open={Boolean(replyTo)} className="collapsible-row">
@@ -2269,6 +2370,17 @@ function Editor({
         onRemove={removePendingDropFile}
         onCancel={cancelSendDroppedFiles}
         onConfirm={confirmSendDroppedFiles}
+      />
+      <SendVideoDialog
+        peer={peer}
+        peerName={peerName}
+        videos={pendingDropVideos}
+        disabled={disabled}
+        disabledReason={disabledReason}
+        onRemove={removePendingDropVideo}
+        onCancel={cancelSendDroppedVideos}
+        onConfirm={confirmSendDroppedVideos}
+        onSendAsFiles={sendDroppedVideosAsFiles}
       />
     </div>
   );

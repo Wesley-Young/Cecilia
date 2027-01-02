@@ -1725,15 +1725,22 @@ export class AcidifyClient extends ChatClient {
         datalineDedupKey: datalineSessionDedupKey(4, result.sessionId),
       };
     }
-    const result = await client.messages.send(toPeerInput(peer), toOutgoingSegments(segments), {
-      clientSequence: BigInt(clientSeq),
-      random,
-    });
-    return {
-      seq: Number(result.sequence),
-      time: Number(result.sendTime),
-      ...(result.forwardResId ? { forwardResId: result.forwardResId } : {}),
-    };
+    const disposers: Array<() => Promise<void>> = [];
+    try {
+      const result = await client.messages.send(toPeerInput(peer), toOutgoingSegments(segments, disposers), {
+        clientSequence: BigInt(clientSeq),
+        random,
+      });
+      return {
+        seq: Number(result.sequence),
+        time: Number(result.sendTime),
+        ...(result.forwardResId ? { forwardResId: result.forwardResId } : {}),
+      };
+    } finally {
+      if (disposers.length > 0) {
+        await Promise.allSettled(disposers.map((dispose) => dispose()));
+      }
+    }
   }
 
   async getHistory(peer: Peer, limit: number, startSeq?: number): Promise<RemoteMessage[]> {

@@ -8,7 +8,7 @@ import {
   type VideoSegment,
 } from '@acidify/cecilia-core/model/segment';
 import type { ContentFileContext, ContentMarkdownSource } from '@acidify/cecilia-plugin-sdk/renderer';
-import { Dropdown, Separator, toast } from '@heroui/react';
+import { Dropdown, Separator, Spinner, toast } from '@heroui/react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   Copy,
@@ -578,19 +578,26 @@ export function PictureView({
 export function VideoView({
   segment,
   className,
+  sending,
   onReply,
   onForward,
   onSelect,
   onRecall,
+  onRetry,
+  onDelete,
 }: {
   segment: VideoSegment;
   className: string;
+  sending?: boolean;
   onReply?: () => void;
   onForward?: () => void;
   onSelect?: () => void;
   onRecall?: () => void;
+  onRetry?: () => void;
+  onDelete?: () => void;
 }) {
   const openVideo = useVideoViewer();
+  const isLocal = segment.fileId.startsWith('local-video:');
   const videoThumbInput = {
     fileId: segment.fileId,
     ...(segment.thumbFileId ? { thumbFileId: segment.thumbFileId } : {}),
@@ -616,7 +623,15 @@ export function VideoView({
   const customMenuItems = useCustomMessageMenuItems();
   const customDisabledKeys = customMessageMenuDisabledKeys(customMenuItems);
 
+  const hasRemoteActions = !isLocal;
+  const hasMessageActions = Boolean(onReply || onForward || onSelect || onRetry);
+  const hasExt = extMenuItems.length > 0;
+  const hasCustom = customMenuItems.length > 0;
+  const hasDanger = Boolean(onRecall || onDelete);
+  const hasItems = hasRemoteActions || hasMessageActions || hasExt || hasCustom || hasDanger;
+
   const openMenu = (event: MouseEvent) => {
+    if (!hasItems) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.focus();
@@ -687,7 +702,7 @@ export function VideoView({
         )}
         <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="flex size-12 items-center justify-center rounded-full bg-viewer/65 text-viewer-foreground shadow-sm backdrop-blur-xs transition-transform duration-200 ease-spring group-hover:scale-108 group-active:scale-92">
-            <Play className="size-6 translate-x-0.5 fill-current" />
+            {sending ? <Spinner size="sm" color="current" /> : <Play className="size-6 translate-x-0.5 fill-current" />}
           </span>
         </span>
         {duration && (
@@ -713,20 +728,23 @@ export function VideoView({
             if (actionKey === 'reply') onReply?.();
             if (actionKey === 'forward') onForward?.();
             if (actionKey === 'select') onSelect?.();
+            if (actionKey === 'retry') onRetry?.();
             if (actionKey === 'recall') onRecall?.();
+            if (actionKey === 'delete') onDelete?.();
             extMenuItems.find((item) => item.key === actionKey)?.run();
             runCustomMessageMenuItem(customMenuItems, actionKey);
           }}
         >
-          <ContextMenuItem id="save" icon={<Download className="size-3.5" />} label="保存视频" />
-          <ContextMenuItem id="open-external" icon={<ExternalLink className="size-3.5" />} label="用系统播放器打开" />
-          {(onReply || onForward || onSelect || extMenuItems.length > 0 || customMenuItems.length > 0 || onRecall) && (
-            <Separator />
+          {hasRemoteActions && <ContextMenuItem id="save" icon={<Download className="size-3.5" />} label="保存视频" />}
+          {hasRemoteActions && (
+            <ContextMenuItem id="open-external" icon={<ExternalLink className="size-3.5" />} label="用系统播放器打开" />
           )}
+          {hasRemoteActions && (hasMessageActions || hasExt || hasCustom || hasDanger) && <Separator />}
           {onReply && <ContextMenuItem id="reply" icon={<Quote className="size-3.5" />} label="引用" />}
           {onForward && <ContextMenuItem id="forward" icon={<Forward className="size-3.5" />} label="转发" />}
           {onSelect && <ContextMenuItem id="select" icon={<ListChecks className="size-3.5" />} label="多选" />}
-          {(onReply || onForward || onSelect) && extMenuItems.length > 0 && <Separator />}
+          {onRetry && <ContextMenuItem id="retry" icon={<RotateCw className="size-3.5" />} label="重新发送" />}
+          {hasMessageActions && hasExt && <Separator />}
           {extMenuItems.map((item) => (
             <ContextMenuItem
               key={item.key}
@@ -736,7 +754,7 @@ export function VideoView({
               label={item.label}
             />
           ))}
-          {(onReply || onForward || onSelect || extMenuItems.length > 0) && customMenuItems.length > 0 && <Separator />}
+          {(hasMessageActions || hasExt) && hasCustom && <Separator />}
           {customMenuItems.map((item, index) =>
             item.type === 'separator' ? (
               <Separator key={item.id ?? `custom-sep-${index}`} />
@@ -750,11 +768,12 @@ export function VideoView({
               />
             ),
           )}
-          {(onReply || onForward || onSelect || extMenuItems.length > 0 || customMenuItems.length > 0) && onRecall && (
-            <Separator />
-          )}
+          {(hasMessageActions || hasExt || hasCustom) && hasDanger && <Separator />}
           {onRecall && (
             <ContextMenuItem id="recall" variant="danger" icon={<Undo2 className="size-3.5" />} label="撤回" />
+          )}
+          {onDelete && (
+            <ContextMenuItem id="delete" variant="danger" icon={<Trash2 className="size-3.5" />} label="删除" />
           )}
         </Dropdown.Menu>
       </ContextMenu>

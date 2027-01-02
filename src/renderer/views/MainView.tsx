@@ -921,7 +921,7 @@ const ChatPane = memo(function ChatPane({
                   <Upload className="size-5" strokeWidth={1.75} />
                 </span>
                 <p className="font-medium text-foreground text-sm">
-                  {dataline ? '松开以发送文件' : '松开以插入图片或发送文件'}
+                  {dataline ? '松开以发送文件' : '松开以发送图片、视频或文件'}
                 </p>
               </div>
             </div>

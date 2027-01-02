@@ -369,8 +369,11 @@ export function sniffImageDimensions(data: Uint8Array): { width: number; height:
 /** The largest image that can be sent, in bytes. */
 export const maxImageSize = 30 * 1024 * 1024;
 
-/** The largest video that can be re-uploaded in a merged forward, in bytes. */
+/** The largest video that can be sent or re-uploaded in a merged forward, in bytes. */
 export const maxVideoSize = 100 * 1024 * 1024;
+
+/** The largest video cover thumbnail accepted for outgoing videos, in bytes. */
+export const maxVideoThumbnailSize = 5 * 1024 * 1024;
 
 /** Maximum number of messages that can be bundled into one merged forward. */
 export const maxForwardMessages = 100;
@@ -560,19 +563,29 @@ export interface OutgoingForwardSegment {
   nodes: OutgoingForwardNode[];
 }
 
+export interface OutgoingVideoStream {
+  size: number;
+  openStream: () => AsyncIterable<Uint8Array>;
+}
+
+export type OutgoingVideoSegment = (
+  | { data: Uint8Array; stream?: undefined }
+  | { data?: undefined; stream: OutgoingVideoStream }
+) & {
+  type: 'video';
+  width: number;
+  height: number;
+  duration: number;
+  thumb: Uint8Array;
+  thumbFormat: ImageFormat;
+  onProgress?: (uploaded: number, total: number) => void;
+};
+
 /** A segment the client can send. */
 export type OutgoingSegment =
   | OutgoingContentSegment
   | { type: 'reply'; seq: number; quote?: OutgoingReplyQuote }
-  | {
-      type: 'video';
-      data: Uint8Array;
-      width: number;
-      height: number;
-      duration: number;
-      thumb: Uint8Array;
-      thumbFormat: ImageFormat;
-    }
+  | OutgoingVideoSegment
   | { type: 'light-app'; payload: string }
   | OutgoingForwardSegment;
 

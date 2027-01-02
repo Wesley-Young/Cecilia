@@ -14,12 +14,13 @@ import {
   IncomingSegmentReply,
   IncomingSegmentText,
   IncomingSegmentVideo,
+  type MediaSource,
   type OutgoingSegmentForwardNodeInput,
   type OutgoingSegmentInput,
   type OutgoingSegmentReplyQuoteInput,
 } from '@acidify/core';
 
-import { fromBytesMediaSource } from '#core/acidify/spi.ts';
+import { createStreamMediaSource, fromBytesMediaSource } from '#core/acidify/spi.ts';
 import { AppError } from '#core/errors.ts';
 import {
   defaultImageSummary,
@@ -70,11 +71,17 @@ export function toDatalineOutgoingSegments(segments: readonly OutgoingSegment[])
     if (segment.type === 'image') {
       throw new AppError('bad_request', '此设备会话请以文件方式发送图片');
     }
+    if (segment.type === 'video') {
+      throw new AppError('bad_request', '此设备会话请以文件方式发送视频');
+    }
     throw new AppError('bad_request', '此设备会话仅支持发送文字、经典表情和文件');
   });
 }
 
-export function toOutgoingSegments(segments: readonly OutgoingSegment[]): OutgoingSegmentInput[] {
+export function toOutgoingSegments(
+  segments: readonly OutgoingSegment[],
+  disposers?: Array<() => Promise<void>>,
+): OutgoingSegmentInput[] {
   return segments.map((segment): OutgoingSegmentInput => {
     switch (segment.type) {
       case 'text':
@@ -126,16 +133,32 @@ export function toOutgoingSegments(segments: readonly OutgoingSegment[]): Outgoi
           rawSilk: fromBytesMediaSource(segment.data),
           duration: BigInt(Math.max(1, Math.round(segment.duration))),
         };
-      case 'video':
+      case 'video': {
+        let raw: MediaSource;
+        if (segment.stream) {
+          const disposable = createStreamMediaSource(segment.stream.size, segment.stream.openStream);
+          disposers?.push(disposable.dispose);
+          raw = disposable.source;
+        } else {
+          raw = fromBytesMediaSource(segment.data);
+        }
         return {
           type: 'video',
-          raw: fromBytesMediaSource(segment.data),
+          raw,
           width: Math.max(1, Math.round(segment.width)),
           height: Math.max(1, Math.round(segment.height)),
           duration: BigInt(Math.max(1, Math.round(segment.duration))),
           thumb: fromBytesMediaSource(segment.thumb),
           thumbFormat: fromImageFormat(segment.thumbFormat),
+          ...(segment.onProgress
+            ? {
+                onProgress: (uploaded: bigint, total: bigint) => {
+                  segment.onProgress?.(Number(uploaded), Number(total));
+                },
+              }
+            : {}),
         };
+      }
       case 'market-face':
         return {
           type: 'marketFace',

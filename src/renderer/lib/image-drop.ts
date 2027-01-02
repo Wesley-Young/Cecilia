@@ -2,6 +2,7 @@ import { type ImageFormat, type ImageSubType, imageFormats, maxImageSize } from 
 import type { DragEvent as ReactDragEvent } from 'react';
 
 import { shellClient } from '@/lib/rpc';
+import { isVideoFile } from '@/lib/video-probe';
 
 /** Carries the address of a picture dragged out of a message, so the composer or a conversation row can insert it. */
 export const imageDragType = 'application/x-cecilia-image';
@@ -126,6 +127,8 @@ export function startPictureDrag(
 export interface SortedFiles {
   /** Pictures that go into the text. */
   images: File[];
+  /** Videos that open the dedicated video-send dialog (in friend/group chats). */
+  videos: File[];
   /** Everything else, sent as files. */
   files: File[];
   skippedDirectories: number;
@@ -182,9 +185,14 @@ function carriedFiles(dataTransfer: DataTransfer) {
 export function sortFiles(dataTransfer: DataTransfer): SortedFiles {
   const { files: carried, skippedDirectories } = carriedFiles(dataTransfer);
   const images: File[] = [];
+  const videos: File[] = [];
   const files: File[] = [];
-  for (const file of carried) (isInlineImage(file) ? images : files).push(file);
-  return { images, files, skippedDirectories };
+  for (const file of carried) {
+    if (isInlineImage(file)) images.push(file);
+    else if (isVideoFile(file)) videos.push(file);
+    else files.push(file);
+  }
+  return { images, videos, files, skippedDirectories };
 }
 
 /** Reads an in-chat dragged image payload from a `drop` event, if present. */
@@ -225,6 +233,13 @@ export function readDroppedFiles(dataTransfer: DataTransfer): DroppedPayload | u
   }
   if (!dataTransfer.types.includes('Files')) return undefined;
   const sorted = sortFiles(dataTransfer);
-  if (sorted.images.length === 0 && sorted.files.length === 0 && sorted.skippedDirectories === 0) return undefined;
+  if (
+    sorted.images.length === 0 &&
+    sorted.videos.length === 0 &&
+    sorted.files.length === 0 &&
+    sorted.skippedDirectories === 0
+  ) {
+    return undefined;
+  }
   return { kind: 'files', text: dataTransfer.getData('text/plain'), ...sorted };
 }

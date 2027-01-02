@@ -58,6 +58,7 @@ export function createAccount(
   ctx.install(ChatStorePlugin, {
     mediaDir: config.profileDir ? join(config.profileDir, 'outgoing') : '',
     recordsDir: config.profileDir ? join(config.profileDir, 'outgoing-records') : '',
+    videosDir: config.profileDir ? join(config.profileDir, 'outgoing-videos') : '',
     uploadsDir: config.profileDir ? join(config.profileDir, 'outgoing-files') : '',
     searchDbPath: config.profileDir ? sqliteUrl : undefined,
   });

@@ -25,6 +25,7 @@ import { FileIcon } from '@/components/FileIcon';
 import { fileSize } from '@/lib/format';
 import { isInlineImage } from '@/lib/image-drop';
 import { core, errorMessage } from '@/lib/rpc';
+import { isVideoFile, probeVideo } from '@/lib/video-probe';
 import { type CollectionEditorState, collectionMediaUrl, invalidateCollectionsQueries } from './state';
 
 interface Props {
@@ -63,71 +64,16 @@ async function readImageDimensions(file: Blob) {
 async function probeVideoMetadata(
   file: File,
 ): Promise<{ duration: number; cover?: Uint8Array; coverWidth?: number; coverHeight?: number }> {
-  const url = URL.createObjectURL(file);
   try {
-    return await new Promise((resolve) => {
-      const video = document.createElement('video');
-      let settled = false;
-      const finish = (result: { duration: number; cover?: Uint8Array; coverWidth?: number; coverHeight?: number }) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        video.removeAttribute('src');
-        video.load();
-        resolve(result);
-      };
-      const timer = setTimeout(() => finish({ duration: 0 }), 4000);
-      video.preload = 'metadata';
-      video.muted = true;
-      video.playsInline = true;
-      video.onerror = () => finish({ duration: 0 });
-      video.onloadeddata = () => {
-        const duration = Number.isFinite(video.duration) && video.duration > 0 ? Math.round(video.duration) : 0;
-        const width = video.videoWidth;
-        const height = video.videoHeight;
-        if (width <= 0 || height <= 0) {
-          finish({ duration });
-          return;
-        }
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            finish({ duration });
-            return;
-          }
-          ctx.drawImage(video, 0, 0, width, height);
-          canvas.toBlob(
-            (blob) => {
-              if (!blob) {
-                finish({ duration });
-                return;
-              }
-              void blob
-                .arrayBuffer()
-                .then((buffer) =>
-                  finish({
-                    duration,
-                    cover: new Uint8Array(buffer),
-                    coverWidth: width,
-                    coverHeight: height,
-                  }),
-                )
-                .catch(() => finish({ duration }));
-            },
-            'image/jpeg',
-            0.85,
-          );
-        } catch {
-          finish({ duration });
-        }
-      };
-      video.src = url;
-    });
-  } finally {
-    URL.revokeObjectURL(url);
+    const meta = await probeVideo(file, { timeoutMs: 4000 });
+    return {
+      duration: meta.duration,
+      cover: meta.thumb,
+      coverWidth: meta.thumbWidth,
+      coverHeight: meta.thumbHeight,
+    };
+  } catch {
+    return { duration: 0 };
   }
 }
 
@@ -384,7 +330,7 @@ export default function CollectionEditorDialog({ editor, groups, online, onClose
             });
             return;
           }
-          if (sole.file.type.startsWith('video/')) {
+          if (isVideoFile(sole.file)) {
             const meta = await probeVideoMetadata(sole.file);
             setPreparing(false);
             createMediaMutation.mutate({

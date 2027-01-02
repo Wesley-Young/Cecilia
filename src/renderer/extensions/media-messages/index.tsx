@@ -58,10 +58,13 @@ export const mediaMessagesEssentialExtension: RendererExtensionDefinition = {
           <VideoView
             segment={segment}
             className={mediaClassName}
+            sending={status === 'sending'}
             onReply={actions.onReply}
             onForward={actions.onForward}
             onSelect={actions.onSelect}
             onRecall={actions.onRecall}
+            onRetry={actions.onRetry}
+            onDelete={actions.onDelete}
           />
         );
       },

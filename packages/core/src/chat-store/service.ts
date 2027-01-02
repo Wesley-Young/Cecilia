@@ -60,6 +60,7 @@ import {
   type ScanLocalMessagesOptions,
   type SearchMessagesOptions,
 } from './search.ts';
+import { hasLocalVideo, VideoTransfer } from './videos.ts';
 
 /** The server returns at most this many messages per history request. */
 export const historyPageSize = 30;
@@ -163,6 +164,7 @@ export class ChatStore {
   static readonly token = serviceToken<ChatStore>('cecilia/ChatStore');
   readonly images: ImageTransfer;
   readonly records: RecordTransfer;
+  readonly videos: VideoTransfer;
   readonly files: FileUploadTransfer;
   private readonly ctx: ChatContext;
   private readonly kysely: KyselyService;
@@ -185,6 +187,7 @@ export class ChatStore {
     uploadsDir: string,
     recordsDir = '',
     searchDbPath?: string,
+    videosDir = '',
   ) {
     this.ctx = ctx;
     this.kysely = kysely;
@@ -193,6 +196,7 @@ export class ChatStore {
     this.faces = faces;
     this.images = new ImageTransfer(ctx, kysely, client, mediaDir);
     this.records = new RecordTransfer(ctx, kysely, client, recordsDir);
+    this.videos = new VideoTransfer(ctx, kysely, client, contacts, videosDir);
     this.files = new FileUploadTransfer(ctx, client, contacts, uploadsDir, async (peer, result) => {
       if (result.datalineMessage) {
         await this.receiveDataline(result.datalineMessage, true);
@@ -214,6 +218,7 @@ export class ChatStore {
       faces,
       this.images,
       this.records,
+      this.videos,
       this.reactions,
       {
         senderName: (peer, uin) => this.senderName(peer, uin),
@@ -253,10 +258,12 @@ export class ChatStore {
       // forwarded fileIds/empty forward resIds behind; rows stored before market-face metadata, inline keyboards, or
       // LongMsg auto-expansion are also backfilled.
       const hadLocalRecord = hasLocalRecord(existing.segments);
+      const hadLocalVideo = hasLocalVideo(existing.segments);
       const shouldRefreshSegments =
         !preserveLocal &&
         (hasLocalImage(existing.segments) ||
           hadLocalRecord ||
+          hadLocalVideo ||
           needsMarketFaceBackfill(existing.segments, segments) ||
           needsForwardResIdBackfill(existing.segments, segments) ||
           needsLongMsgPlaceholderBackfill(existing.segments, segments) ||
@@ -277,6 +284,11 @@ export class ChatStore {
           this.records
             .prune()
             .catch((error: unknown) => this.ctx.logger.warn('Cannot prune records after server echo refresh', error));
+        }
+        if (updated && hadLocalVideo) {
+          this.videos
+            .prune()
+            .catch((error: unknown) => this.ctx.logger.warn('Cannot prune videos after server echo refresh', error));
         }
         if (updated && live) {
           const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(updated)]);
@@ -301,6 +313,7 @@ export class ChatStore {
       if (match) {
         const keepLocalSegments = shouldPreserveOutgoingOverLongMsgPlaceholder(match.segments, segments);
         const hadLocalRecord = !keepLocalSegments && hasLocalRecord(match.segments);
+        const hadLocalVideo = !keepLocalSegments && hasLocalVideo(match.segments);
         row = await this.db
           .updateTable('cecilia_messages')
           .set({
@@ -320,6 +333,11 @@ export class ChatStore {
           this.records
             .prune()
             .catch((error: unknown) => this.ctx.logger.warn('Cannot prune records after server echo', error));
+        }
+        if (row && hadLocalVideo) {
+          this.videos
+            .prune()
+            .catch((error: unknown) => this.ctx.logger.warn('Cannot prune videos after server echo', error));
         }
       }
     }
@@ -615,6 +633,11 @@ export class ChatStore {
   /** Saves the message as sending and returns it right away; the outcome follows as a `store/message` event. */
   send(peer: Peer, segments: OutgoingSegment[]): Promise<ChatMessage> {
     return this.outgoing.send(peer, segments);
+  }
+
+  /** Commits a staged video upload, persists an optimistic message, and streams delivery progress until completion. */
+  sendStagedVideo(uploadId: string, onProgress?: (uploaded: number, total: number) => void): Promise<ChatMessage> {
+    return this.outgoing.sendStagedVideo(uploadId, onProgress);
   }
 
   /** Repeats a sent group message whose segments can all be sent again (optional reply, text, mentions, faces, images, and market faces). */
@@ -1346,7 +1369,7 @@ export class ChatStore {
         }
         if (backfilled && message.seq !== null && message.status !== 'recalled') {
           const json = JSON.stringify(persisted);
-          if (!hasLocalImage(json) && !hasLocalRecord(json)) {
+          if (!hasLocalImage(json) && !hasLocalRecord(json) && !hasLocalVideo(json)) {
             await this.db
               .updateTable('cecilia_messages')
               .set({ segments: json })
@@ -1523,5 +1546,6 @@ export class ChatStore {
   async dispose(): Promise<void> {
     await this.searchIndex.dispose();
     await this.files.dispose();
+    await this.videos.dispose();
   }
 }

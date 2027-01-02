@@ -1,4 +1,6 @@
+import type { ChatMessage } from '@acidify/cecilia-core/model/message';
 import { type Peer, peerKey } from '@acidify/cecilia-core/model/peer';
+import type { ImageFormat } from '@acidify/cecilia-core/model/segment';
 import { useCallback, useSyncExternalStore } from 'react';
 
 import { coreClient, type StartUploadRequest, shellClient, type UploadPhase } from '@/lib/rpc';
@@ -311,6 +313,164 @@ export async function uploadDroppedFile(
   }
 }
 
+/**
+ * Marker error raised when video delivery fails after an optimistic failed message bubble has already been created in
+ * the conversation, so active-chat callers can rely on the inline retry badge instead of popping a redundant toast.
+ */
+export class VideoDeliveryError extends Error {
+  override readonly cause: unknown;
+
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : '视频发送失败');
+    this.name = 'VideoDeliveryError';
+    this.cause = cause;
+  }
+}
+
+export interface DroppedVideoUploadRequest {
+  peer: Peer;
+  file: File;
+  width: number;
+  height: number;
+  duration: number;
+  thumb: Uint8Array;
+  thumbFormat: ImageFormat;
+}
+
+/**
+ * Streams a dropped video `File` with its pre-extracted metadata and cover thumbnail to the account backend via
+ * `coreClient`'s chunked video upload procedures, reporting both staging and protocol upload progress with live speed.
+ */
+export async function uploadDroppedVideo(
+  request: DroppedVideoUploadRequest,
+  onProgress?: (progress: UploadProgress) => void,
+  signal?: AbortSignal,
+): Promise<ChatMessage> {
+  const { peer, file, width, height, duration, thumb, thumbFormat } = request;
+  const size = file.size;
+  if (!Number.isSafeInteger(size) || size <= 0) {
+    throw new Error('不能发送空视频');
+  }
+  if (signal?.aborted) throw abortError();
+
+  const estimator = new TransferSpeedEstimator();
+  let uploadId: string | undefined;
+  let finishing = false;
+
+  try {
+    const started = await coreClient.media.beginVideoUpload.mutate({
+      peer,
+      size,
+      width,
+      height,
+      duration,
+      thumb,
+      thumbFormat,
+    });
+    uploadId = started.uploadId;
+    if (signal?.aborted) throw abortError();
+
+    onProgress?.({ phase: 'staging', uploaded: 0, total: size, bytesPerSecond: undefined });
+
+    let sent = 0;
+    let lastStagingEmit = 0;
+    while (sent < size) {
+      if (signal?.aborted) throw abortError();
+      const end = Math.min(size, sent + droppedChunkSize);
+      let buffer: ArrayBuffer;
+      try {
+        buffer = await file.slice(sent, end).arrayBuffer();
+      } catch {
+        throw new Error('无法读取视频文件，可能已被移动或修改');
+      }
+      if (signal?.aborted) throw abortError();
+      const chunk = new Uint8Array(buffer);
+      if (chunk.byteLength === 0) {
+        throw new Error('视频文件在上传过程中发生变化，请重试');
+      }
+      await coreClient.media.appendVideoChunk.mutate({ uploadId, chunk });
+      sent += chunk.byteLength;
+      const now = performance.now();
+      if (sent >= size || lastStagingEmit === 0 || now - lastStagingEmit >= stagingProgressIntervalMs) {
+        lastStagingEmit = now;
+        const bytesPerSecond = estimator.update('staging', sent, size, now);
+        onProgress?.({ phase: 'staging', uploaded: sent, total: size, bytesPerSecond });
+      }
+    }
+
+    if (sent !== size) {
+      throw new Error('视频文件在上传过程中发生变化，请重试');
+    }
+    if (signal?.aborted) throw abortError();
+
+    finishing = true;
+    onProgress?.({ phase: 'uploading', uploaded: 0, total: size, bytesPerSecond: undefined });
+    const activeUploadId = uploadId;
+
+    return await new Promise<ChatMessage>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(abortError());
+        return;
+      }
+      let settled = false;
+      let resolvedMessage: ChatMessage | undefined;
+      let subscription: { unsubscribe: () => void } | undefined;
+      const cleanup = () => {
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        subscription?.unsubscribe();
+        reject(abortError());
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      subscription = coreClient.media.finishVideoUpload.subscribe(
+        { uploadId: activeUploadId },
+        {
+          onData(event) {
+            if (settled) return;
+            if (event.type === 'progress') {
+              const bytesPerSecond = estimator.update('uploading', event.uploaded, event.total);
+              onProgress?.({
+                phase: 'uploading',
+                uploaded: event.uploaded,
+                total: event.total,
+                bytesPerSecond,
+              });
+              return;
+            }
+            resolvedMessage = event.message;
+            settled = true;
+            cleanup();
+            subscription?.unsubscribe();
+            resolve(event.message);
+          },
+          onError(error) {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            subscription?.unsubscribe();
+            reject(new VideoDeliveryError(error));
+          },
+          onComplete() {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            if (resolvedMessage) resolve(resolvedMessage);
+            else reject(new VideoDeliveryError(new Error('视频上传中断')));
+          },
+        },
+      );
+    });
+  } catch (error) {
+    if (uploadId && !finishing) {
+      void coreClient.media.abortVideoUpload.mutate({ uploadId }).catch(() => undefined);
+    }
+    throw error;
+  }
+}
+
 interface ActiveUploadEntry {
   state: ActiveUpload;
   controller: AbortController;
@@ -368,7 +528,7 @@ export function clearActiveUploads() {
 export interface UploadBatchItem {
   name: string;
   size: number;
-  upload: (onProgress: (progress: UploadProgress) => void, signal: AbortSignal) => Promise<{ fileId: string }>;
+  upload: (onProgress: (progress: UploadProgress) => void, signal: AbortSignal) => Promise<unknown>;
   /** Called if the batch is aborted or rejected before this item starts uploading (e.g. to release picked tokens). */
   onSkip?: () => void;
 }

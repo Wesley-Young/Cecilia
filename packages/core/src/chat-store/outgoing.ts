@@ -36,6 +36,7 @@ import { hasLocalImage, type ImageTransfer } from './images.ts';
 import type { ReactionCoordinator } from './reactions.ts';
 import { hasLocalRecord, type RecordTransfer } from './records.ts';
 import { type MessageRow, type MessageTable, toChatMessage } from './schema.ts';
+import { hasLocalVideo, isLocalVideoSegment, type VideoTransfer } from './videos.ts';
 
 import { randomInt } from 'node:crypto';
 
@@ -68,6 +69,9 @@ function assertDatalineSegments(segments: readonly OutgoingSegment[]) {
     if (segment.type === 'image') {
       throw new AppError('bad_request', '此设备会话请以文件方式发送图片');
     }
+    if (segment.type === 'video') {
+      throw new AppError('bad_request', '此设备会话请以文件方式发送视频');
+    }
     throw new AppError('bad_request', '此设备会话仅支持发送文字、经典表情和文件');
   }
 }
@@ -96,6 +100,10 @@ function canRetrySegments(peer: Peer, segments: readonly Segment[]) {
       case 'face':
       case 'image':
       case 'record':
+        hasContent = true;
+        break;
+      case 'video':
+        if (!isLocalVideoSegment(segment)) return false;
         hasContent = true;
         break;
       case 'market-face':
@@ -142,6 +150,7 @@ export class OutgoingCoordinator {
   private readonly faces: FaceService;
   private readonly images: ImageTransfer;
   private readonly records: RecordTransfer;
+  private readonly videos: VideoTransfer;
   private readonly reactions: ReactionCoordinator;
   private readonly messages: MessageStoreAccess;
   private readonly pendingForwards = new Map<number, PendingForwardJob>();
@@ -154,6 +163,7 @@ export class OutgoingCoordinator {
     faces: FaceService,
     images: ImageTransfer,
     records: RecordTransfer,
+    videos: VideoTransfer,
     reactions: ReactionCoordinator,
     messages: MessageStoreAccess,
   ) {
@@ -164,6 +174,7 @@ export class OutgoingCoordinator {
     this.faces = faces;
     this.images = images;
     this.records = records;
+    this.videos = videos;
     this.reactions = reactions;
     this.messages = messages;
   }
@@ -238,6 +249,62 @@ export class OutgoingCoordinator {
       this.ctx.logger.error(`Cannot save the message sent to ${peer.scene} ${peer.uin}`, error),
     );
     return message;
+  }
+
+  /**
+   * Commits a chunked staged video upload, persists an optimistic `sending` message right away, and awaits Highway
+   * delivery while streaming byte progress back to the caller.
+   */
+  async sendStagedVideo(
+    uploadId: string,
+    onProgress?: (uploaded: number, total: number) => void,
+  ): Promise<ChatMessage> {
+    const self = this.client.self;
+    if (!self) throw new AppError('precondition_failed', '尚未登录');
+    const committed = await this.videos.commitSession(uploadId);
+    const { peer, localSegment, pinnedFiles, buildOutgoing } = committed;
+    const clientSeq = randomInt(1, 0x10000);
+    const random = randomInt(1, 2 ** 31 - 1);
+    let row: MessageRow;
+    try {
+      const name = (peer.scene === 'group' && (await this.messages.senderName(peer, self.uin))) || self.nickname;
+      const anchorSeq = await this.messages.latestSeq(peer);
+      row = await this.db
+        .insertInto('cecilia_messages')
+        .values({
+          scene: peer.scene,
+          peer_uin: peer.uin,
+          seq: null,
+          anchor_seq: anchorSeq,
+          time: Math.floor(Date.now() / 1000),
+          sender_uin: self.uin,
+          sender_name: name,
+          segments: JSON.stringify([localSegment]),
+          status: 'sending',
+          outgoing: 1,
+          client_seq: clientSeq,
+          random,
+          recall_operator_uin: null,
+          recall_operator_name: null,
+          recall_by_self: null,
+          inline_keyboard: null,
+        })
+        .returningAll()
+        .executeTakeFirstOrThrow();
+    } catch (error) {
+      for (const fileName of pinnedFiles) this.videos.release(fileName);
+      this.videos
+        .prune()
+        .catch((pruneError: unknown) => this.ctx.logger.warn('Cannot prune uncommitted video files', pruneError));
+      throw error;
+    }
+    for (const fileName of pinnedFiles) this.videos.release(fileName);
+
+    const initial = toChatMessage(row);
+    this.ctx.emit('store/message', initial);
+    const delivery = await this.deliver(initial.id, peer, [buildOutgoing(onProgress)], clientSeq, random);
+    if (!delivery.ok) throw delivery.error;
+    return delivery.message ?? initial;
   }
 
   /** Repeats a group message whose locally preserved segments can all be sent again (optional reply, text, mentions, faces, images, and market faces). */
@@ -632,6 +699,11 @@ export class OutgoingCoordinator {
         .prune()
         .catch((error: unknown) => this.ctx.logger.warn('Cannot prune records after deleting a failed message', error));
     }
+    if (hasLocalVideo(deleted.segments)) {
+      this.videos
+        .prune()
+        .catch((error: unknown) => this.ctx.logger.warn('Cannot prune videos after deleting a failed message', error));
+    }
   }
 
   /** Marks any messages left in `sending` from a previous run as `failed`, since their network requests are gone. */
@@ -672,6 +744,9 @@ export class OutgoingCoordinator {
           break;
         case 'record':
           body.push(await this.records.readForOutgoing(segment));
+          break;
+        case 'video':
+          body.push(await this.videos.readForOutgoing(segment));
           break;
         case 'market-face':
           if (!hasMarketFaceMetadata(segment)) throw new AppError('bad_request', unsupportedMessage);
@@ -748,8 +823,10 @@ export class OutgoingCoordinator {
     clientSeq: number,
     random: number,
     patchOnSuccess?: (result: SendResult) => Segment[] | undefined,
-  ) {
+  ): Promise<{ ok: true; message?: ChatMessage } | { ok: false; error: unknown }> {
     let outcome: Updateable<MessageTable>;
+    let failure: unknown;
+    let failed = false;
     try {
       const resolved = typeof segments === 'function' ? await segments() : segments;
       const result = await this.client.sendMessage(peer, resolved, clientSeq, random);
@@ -761,7 +838,7 @@ export class OutgoingCoordinator {
           result.time || Math.floor(Date.now() / 1000),
           result.datalineDedupKey,
         );
-        return;
+        return { ok: true };
       }
       const patchedSegments = patchOnSuccess?.(result);
       outcome = {
@@ -774,6 +851,8 @@ export class OutgoingCoordinator {
     } catch (error) {
       this.ctx.logger.warn(`Cannot send to ${peer.scene} ${peer.uin}`, error);
       outcome = { status: 'failed' };
+      failure = error;
+      failed = true;
     }
     // If the server's push arrived first and saved a separate row for this seq, drop the pending copy instead of
     // colliding on the unique `(scene, peer_uin, seq)` index.
@@ -798,7 +877,7 @@ export class OutgoingCoordinator {
           const latest = await this.messages.latestMessage(peer);
           this.ctx.emit('store/message-deleted', { peer, id, latest });
         }
-        return;
+        return { ok: true };
       }
     }
     // Nothing to do when the echo has already filled the row in.
@@ -809,6 +888,7 @@ export class OutgoingCoordinator {
       .where('seq', 'is', null)
       .returningAll()
       .executeTakeFirst();
+    let finalMessage: ChatMessage | undefined;
     if (row) {
       if (row.status === 'sent' && row.seq !== null) {
         await this.messages.syncSearchRow(row);
@@ -816,7 +896,10 @@ export class OutgoingCoordinator {
       const [hydrated] = await this.reactions.hydrate(peer, [toChatMessage(row)]);
       const saved = hydrated ?? toChatMessage(row);
       const [named] = await this.messages.withSenderNames(peer, [saved]);
-      this.ctx.emit('store/message', named ?? saved);
+      finalMessage = named ?? saved;
+      this.ctx.emit('store/message', finalMessage);
     }
+    if (failed) return { ok: false, error: failure };
+    return { ok: true, ...(finalMessage ? { message: finalMessage } : {}) };
   }
 }

@@ -1282,10 +1282,11 @@ export default function ConversationList({
         result.kind === 'files' &&
         !hasComposerDropHandlers() &&
         result.images.length === 0 &&
+        result.videos.every((file) => file.size === 0) &&
         result.files.every((file) => file.size === 0)
       ) {
         if (result.skippedDirectories > 0) toast.danger('不支持发送文件夹');
-        for (const file of result.files) toast.danger(`${file.name} 是空文件`);
+        for (const file of [...result.videos, ...result.files]) toast.danger(`${file.name} 是空文件`);
         return;
       }
       if (isContact) {
